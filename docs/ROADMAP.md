@@ -2,16 +2,17 @@
 
 This is a prioritized, proposed backlog based on the project reference. Priorities and sequencing are planning guidance, not authorization to make significant architectural changes. Confirm technical choices through `DECISIONS.md` before committing to them.
 
-## Current phase: documentation and pre-implementation
+## Current phase: offline mock-first prototype
 
 | Priority | Work item | Completion evidence | Status |
 |---|---|---|---|
 | P0 | Establish the initial documentation set and distinguish decisions, proposals, security, upstream research, and status. | The README links to the reference, instructions, and the five focused project records. | Complete |
-| P0 | Approve a bounded v0.1 scope and record material technology and architecture decisions. | `DECISIONS.md` contains explicit approvals, alternatives, rationale, and constraints for the first prototype. | Not started |
+| P0 | Approve a bounded v0.1 scope and record material technology and architecture decisions. | `DECISIONS.md` records the approved offline CLI scope and its limits. | Complete |
+| P1 | Implement the offline mock-first workflow with explicit save approval. | Unit tests cover validation, synthetic labeling, decline behavior, and no-overwrite saving. | Complete |
 
 ## Proposed delivery sequence
 
-1. **Offline, mock-first Vanguard workflow.** Build a small vertical slice that accepts a local directive, creates a structured public-research ticket, validates it locally, processes mock public evidence, produces a local synthesis, requests approval before saving a proposal, and records the outcome. No installation or arbitrary tool execution.
+1. **Offline, mock-first Vanguard workflow.** Implemented as a small CLI vertical slice. It accepts a local topic, creates a validated ticket, processes synthetic fixtures, produces a local proposal, and requires approval before writing a new Markdown file. It does not retrieve public evidence or record an audit trail.
 2. **Sovereign core.** Add only the local policy, task state/history, planning, and review interface required by the approved v0.1 scope. Begin with the simplest testable orchestration and one local model if approved.
 3. **Federated intelligence.** Add optional external research or inference through structured tickets, default-deny egress controls, provider routing, and explicit resource budgets.
 4. **Controlled execution.** Add a restricted permission broker, exact-action approvals, audit, scheduling, and tested rollback only after the security requirements and threat model are validated.

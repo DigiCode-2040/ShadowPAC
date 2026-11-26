@@ -2,9 +2,15 @@
 
 ## Status and scope
 
-This document records the intended threat model and security requirements for ShadowPAC. It is a design baseline, not a security certification. The project reference describes a pre-implementation system; controls and acceptance tests below must be implemented and verified before being claimed as effective.
+This document records the intended threat model and security requirements for ShadowPAC. It is a design baseline, not a security certification. The current CLI has a deliberately narrow offline boundary; broader controls and acceptance tests below must be implemented and verified before being claimed as effective.
 
 The initial scope is a local-first assistant that may retrieve public information through isolated workers and may later perform explicitly approved actions. Exact deployment, host trust, and provider choices remain undecided.
+
+## Current prototype boundary
+
+The current CLI uses only built-in synthetic fixtures. It has no network, model, external worker, or tool-execution integration. It asks for explicit confirmation of the displayed Markdown report and destination path before creating a new file, refuses existing files, and does not create destination directories. Its topic is written into the report only if the user approves saving.
+
+This is not a private-data filtering or encrypted-storage system. The CLI cannot determine whether a topic contains sensitive information. Do not enter sensitive information; choose a destination with appropriate local access controls. No broader egress, isolation, authentication, or tamper-evident audit guarantee is implemented.
 
 ## Assets to protect
 

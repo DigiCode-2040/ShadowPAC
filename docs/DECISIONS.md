@@ -16,11 +16,17 @@ The project reference says the following were established in prior project discu
 
 These are baseline statements, not evidence that corresponding application controls have been implemented.
 
+## Explicitly approved decisions
+
+| ID | Date | Decision | Scope |
+|---|---|---|---|
+| D-006 | 2026-11-26 | Build the first prototype as a single-process, standard-library Python CLI using synthetic fixtures only. | Offline workflow; no model inference, network access, external workers, or arbitrary execution. A report is written only after explicit confirmation of its displayed content and destination; create new Markdown files exclusively and never overwrite. |
+
 ## Proposed, not yet decided
 
 The project reference identifies the following as proposals or provisional choices. Do not treat them as binding until the human explicitly approves them and they are recorded here:
 
-- The exact v0.1 framework, libraries, model providers, and deployment approach.
+- The framework, libraries, model providers, and deployment approach beyond the approved offline CLI.
 - The implementation of Council roles and whether any role uses a distinct model or service.
 - Budgets, evaluation weights, user interface, licensing choices, and upstream component selections.
 - The final architecture, service boundaries, and delivery schedule.

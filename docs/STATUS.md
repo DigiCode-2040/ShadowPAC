@@ -1,7 +1,7 @@
 # Project Status
 
 **Last checked:** 2026-11-26  
-**Phase:** Documentation / pre-implementation
+**Phase:** Offline mock-first prototype
 
 This page describes the repository state, not the intended future architecture. Update it when implementation or test evidence changes. Do not mark planned work as implemented based on design documents alone.
 
@@ -9,25 +9,27 @@ This page describes the repository state, not the intended future architecture. 
 
 - Project reference and persistent Copilot development instructions.
 - Initial README and focused decision, roadmap, security, upstream, and status documents.
+- Dependency-free Python CLI for topic validation, synthetic fixture workflow, and proposal generation.
+- Explicit save confirmation for the displayed report and path; existing files are not overwritten.
 
-No runnable ShadowPAC application or application-level security controls are currently documented as implemented.
+The prototype does not perform external research, model inference, private-data filtering, arbitrary execution, or persistent audit logging.
 
 ## Verification
 
 | Area | Current status |
 |---|---|
-| Application setup/run instructions | Not available; no runnable application is documented. |
-| Automated test suite | Not available for application behavior. |
+| Application setup/run instructions | `python -m shadowpac` from the repository root; Python 3.10+; standard library only. |
+| Automated tests | `python -m unittest discover -s tests -v`; 9 tests pass. |
 | Security acceptance checks | Planned in `ShadowPAC_Project_Reference.md` and `SECURITY.md`; not executed. |
 | Upstream components | Candidate list only; none recorded as adopted or verified. |
 | Architecture and technology selections | Several choices remain proposed; see `DECISIONS.md`. |
 
 ## Outstanding work
 
-1. Confirm and record the bounded v0.1 scope and material architecture choices.
-2. Define host, authentication, storage, and provider assumptions in the threat model.
-3. Build and test a small offline, mock-first vertical slice before adding external services or privileged execution.
-4. Track each implementation and validation result against the approved backlog in `ROADMAP.md`.
+1. Define host, authentication, storage, and provider assumptions before adding persistent or networked capabilities.
+2. Decide whether local model inference is necessary; estimate hardware and compute costs before selecting a model.
+3. Define and test egress policy before enabling any external research or inference.
+4. Evaluate upstream candidates only when an approved need exists, then record verified provenance in `UPSTREAM.md`.
 
 ## Updating this page
 

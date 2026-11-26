@@ -6,7 +6,7 @@
 
 ## Project status
 
-ShadowPAC is currently a **concept and pre-implementation project**. This repository contains the project reference and development instructions; it does not yet provide a runnable application. The architecture, technology choices, budgets, and acceptance tests described below are plans, not verified or completed functionality.
+ShadowPAC is an early-stage project with a small, runnable offline prototype. The broader architecture, technology choices, budgets, and security acceptance checks described below remain proposals or unverified requirements.
 
 ## Purpose
 
@@ -38,6 +38,28 @@ The target design separates human authority, local reasoning, controlled externa
 
 These are architectural concepts, not implemented services. The system should delegate intelligence without delegating authority. No model or role may grant itself permissions.
 
+## Current prototype
+
+The prototype is a dependency-free Python CLI that validates a public research topic, creates a proposal using clearly labeled synthetic fixtures, and asks before saving. It makes no network requests, uses no model, and does not execute tools. The mock output is a workflow demonstration—not research, evidence, or a recommendation.
+
+### Run
+
+Requires Python 3.10 or later. From the repository root:
+
+```powershell
+python -m shadowpac
+```
+
+Enter a non-sensitive, public-facing topic. Review the generated report, then enter an existing destination directory and type `SAVE` to create the exact displayed Markdown file. Leave the path blank or decline to save to produce no proposal file. Existing files are never overwritten, and the destination directory is not created automatically.
+
+Run the test suite with:
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+The prototype does not provide external research, AI inference, private-data filtering, encrypted storage, or a secure execution broker. Do not enter sensitive information.
+
 ## Security and privacy direction
 
 The intended design calls for default-deny outbound access, approved structured fields for external requests, and private context retrieved only when needed. External content and model output are untrusted. Execution permissions must be enforced by application controls; consequential actions require explicit human approval. Changed or expired approvals must not authorize an action. External research and inference are not inherently anonymous.
@@ -46,17 +68,15 @@ Keep credentials, personal data, databases, and logs out of the source repositor
 
 ## Proposed first proof of concept
 
-The reference proposes a small Python/FastAPI application with a lightweight web interface, local model support, structured tickets, deterministic egress controls, persistent audit state, and mockable external research. Exact libraries and implementation choices remain open.
+The reference proposes a small Python/FastAPI application with a lightweight web interface, local model support, structured tickets, deterministic egress controls, persistent audit state, and mockable external research. The current CLI is intentionally smaller; the remaining components and exact libraries are not approved or implemented.
 
 The first mission would research public open-source improvements, validate public evidence, prepare a proposal, and ask for human approval before saving it. It should work offline with mock workers first. Installation or arbitrary tool execution is out of scope for that first mission.
-
-There are no setup or run commands yet because the application has not been implemented.
 
 ## Planned acceptance checks
 
 The initial test plan includes offline operation with mock workers; blocking private context and synthetic identifiers from egress; resisting prompt injection; denying unauthorized execution; invalidating changed, expired, or reused approvals; safely handling provider failures; enforcing resource limits; detecting audit tampering under a documented threat model; safe state resumption; and ensuring recommendations cannot self-install.
 
-These tests have **not yet been executed**.
+The application-level security acceptance checks have **not yet been executed**. The current unit tests cover topic validation, synthetic-output labeling, explicit save approval, and refusing to overwrite files.
 
 ## Development guidance
 

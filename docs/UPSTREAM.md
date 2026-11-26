@@ -4,6 +4,8 @@
 
 This is a research register, not an endorsement or approval list. The project reference identifies candidates from earlier discussions, but their source paths, licenses, revisions, dependencies, security, and maintenance status have not been independently verified here. No candidate below is recorded as adopted.
 
+The current offline CLI uses only the Python standard library and does not depend on or incorporate any listed candidate.
+
 Before reusing code or depending on a component, record the upstream URL, exact repository and pinned commit/release, license and attribution obligations, relevant files, dependencies, maintenance/security review, changes made, tests performed, and approval status. Prefer established libraries or carefully adapted patterns over adopting an entire application by default.
 
 ## Candidate register
