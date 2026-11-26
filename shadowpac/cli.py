@@ -37,7 +37,7 @@ def run(
     )
     topic = _read_input(
         input_fn,
-        "Public research topic (do not enter private or sensitive information): "
+        "Public research topic (shown in the terminal; do not enter sensitive information): "
     )
     if topic is None:
         return _cancel(errors)

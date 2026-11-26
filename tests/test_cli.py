@@ -22,6 +22,7 @@ class CliTests(unittest.TestCase):
 
             self.assertEqual(result, 0)
             self.assertFalse(output_path.exists())
+            self.assertIn("public OSS review", output.getvalue())
             self.assertIn("Approval not given", output.getvalue())
             self.assertEqual(errors.getvalue(), "")
 

@@ -9,6 +9,8 @@ This is a prioritized, proposed backlog based on the project reference. Prioriti
 | P0 | Establish the initial documentation set and distinguish decisions, proposals, security, upstream research, and status. | The README links to the reference, instructions, and the five focused project records. | Complete |
 | P0 | Approve a bounded v0.1 scope and record material technology and architecture decisions. | `DECISIONS.md` records the approved offline CLI scope and its limits. | Complete |
 | P1 | Implement the offline mock-first workflow with explicit save approval. | Unit tests cover validation, synthetic labeling, decline behavior, and no-overwrite saving. | Complete |
+| P1 | Verify the declared Python support range and document tested versions. | Test results cover the stated minimum version or the documented minimum is adjusted to verified evidence. | In progress |
+| P1 | Define evidence-based success measures before evaluating personal benefit. | Record a baseline and a low-cost comparison method that includes review/correction time and maintenance. | Not started |
 
 ## Proposed delivery sequence
 
@@ -22,5 +24,9 @@ This is a prioritized, proposed backlog based on the project reference. Prioriti
 ## Acceptance and prioritization
 
 Use the acceptance checks in `ShadowPAC_Project_Reference.md` and the security requirements in `SECURITY.md` to define tests before implementing security-sensitive behavior. The listed checks are planned and have not yet been executed.
+
+For the current CLI, assess only workflow properties it can demonstrate: valid topic handling, clearly labeled synthetic output, explicit approval of the shown content and path, and no file creation when saving is declined. This prototype cannot establish research quality or personal benefit.
+
+Before claiming personal benefit from a later research-capable prototype, define a lightweight baseline and compare representative tasks, including time spent reviewing/correcting results and operating or maintaining the system. Keep the reference's numeric goals provisional until measured; do not collect sensitive personal data without explicit consent and a defined purpose.
 
 Prioritize demonstrable personal benefit, privacy, safety, simplicity, reversibility, and total cost. Reassess, defer, or remove work that does not justify its future maintenance burden. Do not claim roadmap work is complete without repository evidence.

@@ -18,18 +18,20 @@ The prototype does not perform external research, model inference, private-data 
 
 | Area | Current status |
 |---|---|
-| Application setup/run instructions | `python -m shadowpac` from the repository root; Python 3.10+; standard library only. |
-| Automated tests | `python -m unittest discover -s tests -v`; 9 tests pass. |
+| Application setup/run instructions | `python -m shadowpac` from the repository root; standard library only. Python 3.10+ is the declared target; tested on 3.12 and 3.14, not 3.10 or 3.11. |
+| Automated tests | `python -m unittest discover -s tests -v`; all 9 tests pass on Python 3.12 and 3.14. |
 | Security acceptance checks | Planned in `ShadowPAC_Project_Reference.md` and `SECURITY.md`; not executed. |
 | Upstream components | Candidate list only; none recorded as adopted or verified. |
 | Architecture and technology selections | Several choices remain proposed; see `DECISIONS.md`. |
 
 ## Outstanding work
 
-1. Define host, authentication, storage, and provider assumptions before adding persistent or networked capabilities.
-2. Decide whether local model inference is necessary; estimate hardware and compute costs before selecting a model.
-3. Define and test egress policy before enabling any external research or inference.
-4. Evaluate upstream candidates only when an approved need exists, then record verified provenance in `UPSTREAM.md`.
+1. Verify Python 3.10 and 3.11 compatibility or revise the declared minimum based on an explicit support decision.
+2. Define evidence-based success measures before evaluating personal benefit.
+3. Define host, authentication, storage, and provider assumptions before adding persistent or networked capabilities.
+4. Decide whether local model inference is necessary; estimate hardware and compute costs before selecting a model.
+5. Define and test egress policy before enabling any external research or inference.
+6. Evaluate upstream candidates only when an approved need exists, then record verified provenance in `UPSTREAM.md`.
 
 ## Updating this page
 

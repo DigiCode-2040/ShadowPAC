@@ -8,9 +8,9 @@ The initial scope is a local-first assistant that may retrieve public informatio
 
 ## Current prototype boundary
 
-The current CLI uses only built-in synthetic fixtures. It has no network, model, external worker, or tool-execution integration. It asks for explicit confirmation of the displayed Markdown report and destination path before creating a new file, refuses existing files, and does not create destination directories. Its topic is written into the report only if the user approves saving.
+The current CLI uses only built-in synthetic fixtures. It has no network, model, external worker, or tool-execution integration. The topic is included in the generated report and displayed in the terminal before the save decision; approval gates writing the report to a file, not displaying it. Do not enter sensitive information. Saving requires explicit confirmation of the displayed report and destination path, creates a new file only, refuses existing files, and does not create destination directories.
 
-This is not a private-data filtering or encrypted-storage system. The CLI cannot determine whether a topic contains sensitive information. Do not enter sensitive information; choose a destination with appropriate local access controls. No broader egress, isolation, authentication, or tamper-evident audit guarantee is implemented.
+This is not a private-data filtering or encrypted-storage system. The CLI cannot determine whether a topic contains sensitive information. Choose a destination with appropriate local access controls. No broader egress, isolation, authentication, or tamper-evident audit guarantee is implemented.
 
 ## Assets to protect
 
