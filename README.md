@@ -67,6 +67,18 @@ Before contributing, read:
 
 Inspect the repository before implementing features. Favor small, testable changes and justified reuse. Verify upstream source, revision, license, dependencies, and security before incorporating code. Distinguish approved decisions from proposals, and do not claim unverified behavior or test results.
 
+## Documentation
+
+| Document | Purpose |
+|---|---|
+| [Project reference](ShadowPAC_Project_Reference.md) | Master architectural baseline and project context |
+| [Development instructions](.github/copilot-instructions.md) | Persistent Copilot development guidance |
+| [Decisions](docs/DECISIONS.md) | Established decisions and approval record |
+| [Roadmap](docs/ROADMAP.md) | Prioritized proposed development backlog |
+| [Security](docs/SECURITY.md) | Threat model, security requirements, and open questions |
+| [Upstream components](docs/UPSTREAM.md) | Candidate components, evaluation status, and provenance |
+| [Status](docs/STATUS.md) | Implemented functionality and outstanding work |
+
 ## Roadmap (proposed)
 
 1. **Sovereign core:** local policy, inference, planning, task history, and review interface.

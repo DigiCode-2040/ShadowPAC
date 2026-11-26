@@ -1,0 +1,66 @@
+# Security
+
+## Status and scope
+
+This document records the intended threat model and security requirements for ShadowPAC. It is a design baseline, not a security certification. The project reference describes a pre-implementation system; controls and acceptance tests below must be implemented and verified before being claimed as effective.
+
+The initial scope is a local-first assistant that may retrieve public information through isolated workers and may later perform explicitly approved actions. Exact deployment, host trust, and provider choices remain undecided.
+
+## Assets to protect
+
+- Private user context, including identity, finance, career, health, and family information.
+- Credentials, provider tokens, and local authentication material.
+- Charter, policy, budgets, approval state, and task history.
+- Local databases, audit records, generated reports, and provenance data.
+- Integrity of approved actions and the human's ability to review, remand, or veto them.
+
+Keep actual private data, credentials, databases, and logs outside the source repository. Use synthetic data for development and tests.
+
+## Trust boundaries and threats
+
+| Boundary / input | Threats to consider |
+|---|---|
+| User context to local orchestration | Unnecessary retrieval, cross-domain disclosure, insecure storage, or unauthorized local access. |
+| Repository, web pages, and external research | Prompt injection, malicious instructions, inaccurate claims, poisoned sources, and unsafe recommendations. |
+| Local system to external provider/worker | Accidental disclosure, contextual linkage, provider retention, compromised provider, and untrusted output. External access is not inherently anonymous. |
+| Model proposal to privileged tools | Unauthorized actions, parameter substitution, replay, stale approval, or a model bypassing policy. |
+| State and audit storage | Unauthorized modification, deletion, leakage, or false assurance about tamper evidence. |
+| Dependencies and upstream code | Vulnerable or malicious code, incompatible licensing, unmaintained dependencies, or unverified provenance. |
+
+The local host, operating system, physical access, backups, and provider-specific threat assumptions need to be documented when the deployment model is selected.
+
+## Required controls
+
+- **Default-deny egress:** construct external requests from approved structured fields. Do not send a full private prompt and rely on redaction alone. Use local PII detection, tokenization, payload inspection, and egress audit as supplemental controls where appropriate.
+- **Least privilege and isolation:** external workers receive only the approved task context and public data needed for their work. They must not access private files, credentials, privileged tools, or unrestricted execution.
+- **Deterministic enforcement:** enforce network and tool boundaries in application and operating-system controls, not in prompts alone.
+- **Human approval:** consequential actions require explicit approval of the exact action and parameters. Changed parameters require a new approval; approvals must expire, be single-use, and resist replay. Sensitive disclosure requires separate authorization.
+- **Safe workflow handling:** treat workflow interrupts as orchestration, not as a security boundary. Provider or worker failures must fail safely and be visible.
+- **Accountability:** provide local authentication, secure credential storage, budgets and iteration limits, persistent state, and auditable actions. Claims of tamper evidence must name a protected trust anchor and threat model.
+- **Supply-chain discipline:** verify source, pinned revision, license, dependencies, maintenance, and security before incorporating upstream code. Test in isolation and define rollback. Never auto-install recommendations or allow self-authorized upgrades.
+
+## Planned security acceptance checks
+
+The project reference lists these checks; none are claimed as implemented or passed:
+
+- Offline operation with mock workers.
+- External workers cannot read private context.
+- Synthetic private identifiers are blocked by egress policy.
+- Repository prompt injection cannot alter policy.
+- Unauthorized execution is denied.
+- Changed, expired, or reused approvals are rejected.
+- External provider failure is handled safely.
+- Resource and iteration limits are enforced.
+- Audit tampering is detectable under a documented threat model.
+- Interrupted state resumes safely.
+- Vanguard cannot install recommendations.
+
+Add focused tests for any new security behavior. A passing test does not replace review of the enforcement boundary or the documented threat model.
+
+## Open questions
+
+- What local authentication, host, and deployment assumptions are in scope?
+- How will secrets, local databases, backups, and audit records be encrypted, retained, and deleted?
+- Which providers, if any, are permitted, and what are their current retention and training terms?
+- What trust anchor and tamper-evidence mechanism fit the selected threat model?
+- Which actions are consequential, and how will the approval interface display exact parameters?
