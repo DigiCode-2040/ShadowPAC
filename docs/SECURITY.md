@@ -62,7 +62,7 @@ The project reference lists these checks; none are claimed as implemented or pas
 - Resource and iteration limits are enforced.
 - Audit tampering is detectable under a documented threat model.
 - Interrupted state resumes safely.
-- Vanguard cannot install recommendations.
+- Vanguard cannot independently authorize or install recommendations. Explicitly approved implementation must remain isolated, be independently validated, and receive separate authorization before merge.
 
 Add focused tests for any new security behavior. A passing test does not replace review of the enforcement boundary or the documented threat model.
 
