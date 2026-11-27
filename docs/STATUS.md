@@ -1,6 +1,6 @@
 # Project Status
 
-**Last checked:** 2026-11-26  
+**Last checked:** 2026-11-27
 **Phase:** Offline mock-first prototype
 
 This page describes the repository state, not the intended future architecture. Update it when implementation or test evidence changes. Do not mark planned work as implemented based on design documents alone.
@@ -11,6 +11,7 @@ This page describes the repository state, not the intended future architecture. 
 - Initial README and focused decision, roadmap, security, upstream, and status documents.
 - Dependency-free Python CLI for topic validation, synthetic fixture workflow, and proposal generation.
 - Explicit save confirmation for the displayed report and path; existing files are not overwritten.
+- Documentation baseline updated for the 2026-11-27 architectural decisions, work-package sequence, and planned-versus-implemented status.
 
 The prototype does not perform external research, model inference, private-data filtering, arbitrary execution, or persistent audit logging.
 

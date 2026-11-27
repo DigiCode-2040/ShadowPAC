@@ -14,6 +14,25 @@ This is a prioritized, proposed backlog based on the project reference. Prioriti
 
 ## Proposed delivery sequence
 
+The following work-package sequence implements the 2026-11-27 approved architecture. It is a planned sequence, not evidence of implementation.
+
+| Package | Work package | Status |
+|---|---|---|
+| SP-001 | Architectural baseline update. | Complete |
+| SP-002 | Universal data contracts. | Planned |
+| SP-003 | Persistent Archive. | Planned |
+| SP-004 | Aegis policy enforcement. | Planned |
+| SP-005 | Provider adapter interface. | Planned |
+| SP-006 | Comptroller resource controls. | Planned |
+| SP-007 | First live model integration. | Planned |
+| SP-008 | Project lifecycle engine. | Planned |
+| SP-009 | Royal Seal approval engine. | Planned |
+| SP-010 | Local command center. | Planned |
+| SP-011 | Scheduling and monitoring. | Planned |
+| SP-012 | Operational Vanguard. | Planned |
+| SP-013 | Governed self-evolution. | Planned |
+| SP-014 | Personal project validation. | Planned |
+
 1. **Offline, mock-first Vanguard workflow.** Implemented as a small CLI vertical slice. It accepts a local topic, creates a validated ticket, processes synthetic fixtures, produces a local proposal, and requires approval before writing a new Markdown file. It does not retrieve public evidence or record an audit trail.
 2. **Sovereign core.** Add only the local policy, task state/history, planning, and review interface required by the approved v0.1 scope. Begin with the simplest testable orchestration and one local model if approved.
 3. **Federated intelligence.** Add optional external research or inference through structured tickets, default-deny egress controls, provider routing, and explicit resource budgets.

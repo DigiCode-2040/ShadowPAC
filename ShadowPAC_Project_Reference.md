@@ -1,6 +1,6 @@
 # ShadowPAC — Project Reference
 
-**Baseline:** 2026-11-25 · Concept / pre-implementation · v0.1 planning
+**Baseline:** 2026-11-27 · Concept / pre-implementation · approved architecture and v0.1 planning
 
 This is a consolidated reference of the design discussions, not a transcript or a verified implementation. Distinguish established project identity from proposed technical choices and unverified research candidates.
 
@@ -58,6 +58,19 @@ All resources have value: money, time, attention, energy, compute, maintenance, 
 Roles are logical, not necessarily distinct models or always-on services. Independent reviews should preserve dissent; AI reviewers are fallible. The human retains final authority. No role may grant itself permissions.
 
 Comptroller evaluates forecast vs actual costs and outcomes, quality, resource usage, maintenance, risks, switching and alternative opportunities. Decisions: expand, maintain, optimize, suspend, replace, terminate. Ask whether we would choose this initiative today given remaining costs and expected future benefits. Track past costs for learning, not justification. Audit ShadowPAC itself, including whether to remove agents or retire the entire system.
+
+### Approved Council and governance architecture
+
+- ADR-P01: external premium AI models may participate as advisory Council roles. Governance, private context, policy enforcement and final authority remain local. Aegis must inspect and authorize external requests, and advisors receive no implicit execution permissions.
+- ADR-P02: provider integration will use standardized interfaces over official APIs and documented CLI integrations, never unsupported consumer-interface scraping. Provider selection and entitlement assumptions require independent evaluation.
+- ADR-P03: tasks, finite projects and recurring initiatives use one persistent lifecycle supporting objectives, constraints, delegated work, evidence, proposals, decisions, monitoring and outcomes.
+- ADR-P04: Royal Seal approval uses standardized decision cards containing concise recommendations, costs, risks, supporting evidence and approval actions. Plan approval does not authorize unrelated work or financial transactions.
+- ADR-P05: Vanguard's first operational initiative is continuous architectural improvement; it evaluates existing architecture, researches external technologies and proposes evidence-based improvements.
+- ADR-P06: explicitly approved improvements may be implemented in isolated environments, then require independent validation and separate human authorization before merge. ShadowPAC cannot grant permissions, modify policy or remove oversight itself.
+- ADR-P07: prefer deterministic code when sufficient, followed by local or inexpensive models. Use advanced reasoning and independent review only when complexity, risk or expected value justify it.
+- ADR-P08: reassess projects and initiatives periodically, consolidate unchanged findings, and escalate material changes instead of repeatedly notifying the user.
+
+These decisions describe approved architecture. They do not claim that the associated runtime components exist or have been verified.
 
 ## 4. Target architecture
 

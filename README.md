@@ -5,6 +5,7 @@
 > Many minds. One purpose. Your authority.
 
 ShadowPAC aims to amplify human potential while preserving human authority, privacy, and control. The repository currently contains a small, offline Python CLI prototype; the broader assistant architecture remains proposed.
+The 2026-11-27 approved architecture permits governed external advisory models and provider adapters, one persistent project lifecycle, Royal Seal decision cards, Vanguard continuous improvement, governed self-evolution, adaptive intelligence allocation, and attention-aware monitoring. These are approved architectural directions, not implemented runtime capabilities.
 
 ## Run the prototype
 

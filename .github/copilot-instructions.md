@@ -33,6 +33,10 @@ Act as a senior software engineer and technical architect for ShadowPAC (Persona
 
 ## Development workflow
 
+- Use scoped work packages and preserve the package objective, acceptance criteria, and explicit boundaries.
+- Preserve established decisions and implementation history; do not rewrite or contradict entries in `docs/DECISIONS.md`.
+- Treat architectural changes as significant unless the owner has already approved them. Do not add integrations or alter architecture without explicit authorization.
+- If an approved work package introduces security-sensitive behavior, define tests and enforcement boundaries before implementation.
 - Inspect existing code, tests, and documentation before proposing or implementing functionality.
 - Identify suitable existing libraries and project components before writing custom implementations.
 - Justify significant dependencies and keep changes small and independently testable.

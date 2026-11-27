@@ -44,6 +44,9 @@ The local host, operating system, physical access, backups, and provider-specifi
 - **Safe workflow handling:** treat workflow interrupts as orchestration, not as a security boundary. Provider or worker failures must fail safely and be visible.
 - **Accountability:** provide local authentication, secure credential storage, budgets and iteration limits, persistent state, and auditable actions. Claims of tamper evidence must name a protected trust anchor and threat model.
 - **Supply-chain discipline:** verify source, pinned revision, license, dependencies, maintenance, and security before incorporating upstream code. Test in isolation and define rollback. Never auto-install recommendations or allow self-authorized upgrades.
+- **Federated advisory boundaries:** external premium models may be advisory only and receive no implicit execution permissions. Route external requests through Aegis and keep private context, policy enforcement, and final authority local.
+- **Provider integration:** use only official APIs or documented CLI integrations. Unsupported consumer-interface scraping is prohibited. Independently evaluate provider entitlements, dependencies, retention, security, pricing, and total cost before integration.
+- **Governed self-evolution:** isolated development environments may implement only explicitly approved improvements. Require independent validation and separate human authorization before merge. Prohibit self-authorized permission, policy, or oversight changes.
 
 ## Planned security acceptance checks
 
