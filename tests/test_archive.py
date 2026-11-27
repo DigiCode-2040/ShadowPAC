@@ -1,4 +1,7 @@
 import sqlite3
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from datetime import date, datetime, timezone
@@ -26,7 +29,51 @@ def objective(identifier="objective-001", status="DRAFT"):
     )
 
 
+def create_valid_version_one_database(path):
+    connection = sqlite3.connect(str(path))
+    connection.execute(
+        "CREATE TABLE archive_metadata ("
+        "key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL)"
+    )
+    connection.execute(
+        "CREATE TABLE objectives ("
+        "objective_id TEXT NOT NULL PRIMARY KEY,"
+        "title TEXT NOT NULL,"
+        "description TEXT NOT NULL,"
+        "work_type TEXT NOT NULL,"
+        "status TEXT NOT NULL,"
+        "constraints_json TEXT NOT NULL,"
+        "success_criteria_json TEXT NOT NULL,"
+        "created_at TEXT NOT NULL,"
+        "target_date TEXT,"
+        "review_interval_days INTEGER)"
+    )
+    connection.execute(
+        "INSERT INTO archive_metadata (key, value) "
+        "VALUES ('schema_version', '1')"
+    )
+    connection.commit()
+    connection.close()
+
+
 class ArchiveTests(unittest.TestCase):
+    def test_module_import_does_not_create_database(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repository_root = str(Path(__file__).resolve().parents[1])
+            environment = os.environ.copy()
+            environment["PYTHONPATH"] = repository_root
+            subprocess.run(
+                [sys.executable, "-c", "import shadowpac.archive"],
+                cwd=directory,
+                env=environment,
+                check=True,
+            )
+            database_artifacts = [
+                path for path in Path(directory).iterdir()
+                if path.suffix in (".db", ".sqlite", ".sqlite3")
+            ]
+            self.assertEqual(database_artifacts, [])
+
     def test_in_memory_archive_and_objective_lifecycle(self):
         archive = Archive(":memory:")
         archive.insert_objective(objective())
@@ -167,3 +214,153 @@ class ArchiveTests(unittest.TestCase):
             connection.close()
             with self.assertRaisesRegex(RuntimeError, "no recognizable"):
                 Archive(path)
+
+    def test_malformed_version_one_database_missing_objective_column_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "archive.sqlite3"
+            create_valid_version_one_database(path)
+            connection = sqlite3.connect(str(path))
+            connection.execute("ALTER TABLE objectives RENAME TO objectives_old")
+            connection.execute(
+                "CREATE TABLE objectives ("
+                "objective_id TEXT NOT NULL PRIMARY KEY,"
+                "title TEXT NOT NULL,"
+                "description TEXT NOT NULL,"
+                "work_type TEXT NOT NULL,"
+                "status TEXT NOT NULL,"
+                "constraints_json TEXT NOT NULL,"
+                "created_at TEXT NOT NULL,"
+                "target_date TEXT,"
+                "review_interval_days INTEGER)"
+            )
+            connection.commit()
+            connection.close()
+            with self.assertRaisesRegex(RuntimeError, "success_criteria_json"):
+                Archive(path)
+
+    def test_malformed_version_one_database_incompatible_primary_key_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "archive.sqlite3"
+            create_valid_version_one_database(path)
+            connection = sqlite3.connect(str(path))
+            connection.execute("ALTER TABLE objectives RENAME TO objectives_old")
+            connection.execute(
+                "CREATE TABLE objectives ("
+                "objective_id TEXT NOT NULL,"
+                "title TEXT NOT NULL,"
+                "description TEXT NOT NULL,"
+                "work_type TEXT NOT NULL,"
+                "status TEXT NOT NULL,"
+                "constraints_json TEXT NOT NULL,"
+                "success_criteria_json TEXT NOT NULL,"
+                "created_at TEXT NOT NULL,"
+                "target_date TEXT,"
+                "review_interval_days INTEGER)"
+            )
+            connection.commit()
+            connection.close()
+            with self.assertRaisesRegex(RuntimeError, "primary-key"):
+                Archive(path)
+
+    def test_malformed_version_one_database_incompatible_column_type_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "archive.sqlite3"
+            create_valid_version_one_database(path)
+            connection = sqlite3.connect(str(path))
+            connection.execute("ALTER TABLE objectives RENAME TO objectives_old")
+            connection.execute(
+                "CREATE TABLE objectives ("
+                "objective_id TEXT NOT NULL PRIMARY KEY,"
+                "title TEXT NOT NULL,"
+                "description TEXT NOT NULL,"
+                "work_type TEXT NOT NULL,"
+                "status TEXT NOT NULL,"
+                "constraints_json TEXT NOT NULL,"
+                "success_criteria_json TEXT NOT NULL,"
+                "created_at TEXT NOT NULL,"
+                "target_date TEXT,"
+                "review_interval_days TEXT)"
+            )
+            connection.commit()
+            connection.close()
+            with self.assertRaisesRegex(RuntimeError, "declared type INTEGER"):
+                Archive(path)
+
+    def test_incompatible_database_is_preserved_after_rejection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "archive.sqlite3"
+            create_valid_version_one_database(path)
+            connection = sqlite3.connect(str(path))
+            connection.execute(
+                "CREATE TABLE sentinel (id INTEGER PRIMARY KEY)"
+            )
+            connection.execute("INSERT INTO sentinel (id) VALUES (42)")
+            connection.execute(
+                "ALTER TABLE objectives RENAME TO objectives_old"
+            )
+            connection.execute(
+                "CREATE TABLE objectives (wrong TEXT)"
+            )
+            connection.commit()
+            connection.close()
+
+            with self.assertRaisesRegex(RuntimeError, "missing required"):
+                Archive(path)
+
+            verification = sqlite3.connect(str(path))
+            sentinel = verification.execute(
+                "SELECT id FROM sentinel"
+            ).fetchone()[0]
+            objectives_columns = verification.execute(
+                "PRAGMA table_info(objectives)"
+            ).fetchall()
+            verification.close()
+            self.assertEqual(sentinel, 42)
+            self.assertEqual(objectives_columns[0][1], "wrong")
+
+    def test_failed_write_rolls_back_and_existing_record_is_preserved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "archive.sqlite3"
+            archive = Archive(path)
+            archive.insert_objective(objective("existing"))
+
+            connection = archive._require_connection()
+            connection.execute(
+                "CREATE TRIGGER reject_blocked_objective "
+                "BEFORE INSERT ON objectives "
+                "WHEN NEW.objective_id = 'blocked' "
+                "BEGIN SELECT RAISE(ABORT, 'blocked insertion'); END"
+            )
+            with self.assertRaises(RuntimeError):
+                archive.insert_objective(objective("blocked"))
+            self.assertIsNotNone(archive.get_objective("existing"))
+            self.assertIsNone(archive.get_objective("blocked"))
+
+            connection.execute("DROP TRIGGER reject_blocked_objective")
+            archive.insert_objective(objective("blocked"))
+            self.assertIsNotNone(archive.get_objective("blocked"))
+            archive.close()
+
+    def test_malformed_persisted_objective_records_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "archive.sqlite3"
+            archive = Archive(path)
+            archive.insert_objective(objective())
+            archive.close()
+
+            connection = sqlite3.connect(str(path))
+            connection.execute(
+                "UPDATE objectives SET constraints_json = ? "
+                "WHERE objective_id = ?",
+                ("not-json", "objective-001"),
+            )
+            connection.commit()
+            connection.close()
+
+            reopened = Archive(path)
+            with self.assertRaisesRegex(
+                RuntimeError,
+                "malformed persisted Objective",
+            ):
+                reopened.get_objective("objective-001")
+            reopened.close()

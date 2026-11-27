@@ -22,6 +22,12 @@ This is not a private-data filtering or encrypted-storage system. The CLI cannot
 
 Keep actual private data, credentials, databases, and logs outside the source repository. Use synthetic data for development and tests.
 
+## Archive storage boundary
+
+The implemented SQLite Archive is for synthetic development data only. SQLite database files and journal, WAL, or shared-memory sidecars are not encrypted by this implementation. Trusted local operating-system and filesystem access are prerequisites for using the Archive. Database records do not authenticate decision-makers and do not grant authority or permissions.
+
+The Archive does not provide tamper-evident audit logging. Store database files, sidecars, backups, and private information outside the source repository. Git ignore rules reduce accidental workspace artifacts; they do not provide a security boundary. Encryption, access authentication, audit protection, and private-data retention controls remain future requirements.
+
 ## Trust boundaries and threats
 
 | Boundary / input | Threats to consider |

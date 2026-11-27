@@ -102,6 +102,8 @@ class CostEstimate:
             raise ValueError("amount must be a nonnegative decimal.")
         if not amount.is_finite():
             raise ValueError("amount must be finite.")
+        if amount.is_signed():
+            raise ValueError("amount must not have an explicit sign.")
         if amount < 0:
             raise ValueError("amount must be nonnegative.")
 

@@ -46,6 +46,39 @@ class CostEstimateTests(unittest.TestCase):
         self.assertEqual(zero.amount, Decimal("0"))
         self.assertIsNone(unknown)
 
+    def test_signed_decimal_zero_is_rejected(self):
+        for amount in (
+            Decimal("-0"),
+            Decimal("-0.00"),
+            Decimal("-0E+3"),
+        ):
+            with self.subTest(amount=amount):
+                with self.assertRaisesRegex(ValueError, "explicit sign"):
+                    CostEstimate(amount=amount, currency="USD", basis="Signed zero")
+
+    def test_signed_serialized_zero_is_rejected(self):
+        for amount in ("-0", "-0.00"):
+            with self.subTest(amount=amount):
+                with self.assertRaises(ValueError):
+                    CostEstimate.from_dict({
+                        "amount": amount,
+                        "currency": "USD",
+                        "basis": "Signed serialized zero",
+                    })
+
+    def test_unsigned_zero_and_valid_nonzero_round_trip(self):
+        for amount in (Decimal("0"), Decimal("0.00"), Decimal("123.456")):
+            with self.subTest(amount=amount):
+                cost = CostEstimate(
+                    amount=amount,
+                    currency="USD",
+                    basis="Unsigned monetary amount",
+                )
+                restored = CostEstimate.from_dict(
+                    json.loads(json.dumps(cost.to_dict()))
+                )
+                self.assertEqual(restored.amount, amount)
+
     def test_invalid_monetary_values(self):
         for amount in (Decimal("-1"), Decimal("NaN"), Decimal("Infinity"), True, 1.25, "not-money"):
             with self.subTest(amount=amount):

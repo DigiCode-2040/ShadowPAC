@@ -16,9 +16,12 @@ This page describes the repository state, not the intended future architecture. 
 - Implemented the SP-002B standard-library DelegatedTicket, SourceProvenance, and Evidence contracts. They provide enum-backed task types, source types, and evidence levels; nested JSON-compatible serialization; immutable collections; deterministic validation; and no network, execution, persistence, worker, or approval behavior.
 - Implemented the SP-002C standard-library CostEstimate, ProposalRecord, DecisionRecord, and OutcomeRecord contracts. They provide decimal monetary estimates, immutable proposal and decision records, nested JSON-compatible serialization, outcome classifications, and no approval, execution, persistence, network, or financial-transaction behavior.
 - Implemented the SP-003A SQLite Archive foundation with Objective insert, retrieve, and deterministic list operations. Archives require an explicit caller-supplied path, reject missing parent directories and unsupported schema versions, enforce foreign keys, use transactions, and support in-memory testing.
+- SP-003A-R1 hardened existing-database acceptance with reusable PRAGMA-based table and column validation, preserving incompatible databases unchanged. SQLite journal, WAL, and shared-memory sidecar patterns are excluded by repository ignore rules.
+- The Archive is limited to synthetic development records. Database and sidecar files are not encrypted; trusted local filesystem access is required. Archive records do not authenticate identities or grant authority, and the implementation does not provide tamper-evident audit logging.
 - Resolved Objective review findings F-007 through F-009: UTC normalization overflow is converted to controlled validation errors, serialized timestamps and dates use a documented Python 3.10-compatible ISO 8601 subset, and nullable Objective fields have explicit Optional annotations.
 - Resolved F-010: timestamp deserialization now rejects timezone offset hours above 23 and offset minutes above 59 before parsing, and valid offsets are normalized to UTC.
 - Resolved F-011 and F-012: monetary amounts are limited to 18 integer digits, 8 fractional digits, and 64 incoming string characters; serialized amounts require plain ASCII fixed-decimal strings and reject underscores, Unicode digits, scientific notation, and malformed precision.
+- Resolved F-016: signed Decimal and serialized zero values are rejected consistently, while ordinary zero and valid nonzero values retain exact round trips.
 
 The prototype does not perform external research, model inference, private-data filtering, arbitrary execution, or persistent audit logging.
 
@@ -27,7 +30,7 @@ The prototype does not perform external research, model inference, private-data 
 | Area | Current status |
 |---|---|
 | Application setup/run instructions | `python -m shadowpac` from the repository root; standard library only. Python 3.10+ is the declared target; tested on 3.12 and 3.14, not 3.10 or 3.11. |
-| Automated tests | `python -m unittest discover -s tests -v`; all 69 tests pass on Python 3.14.3. This includes existing CLI/workflow tests, the SP-002 contracts, monetary regressions, and the SP-003A Archive tests. |
+| Automated tests | `python -m unittest discover -s tests -v`; all 79 tests pass on Python 3.14.3. This includes existing CLI/workflow tests, SP-002 contracts, monetary regressions, and SP-003A-R1 Archive schema and rollback tests. |
 | Security acceptance checks | Planned in `ShadowPAC_Project_Reference.md` and `SECURITY.md`; not executed. |
 | Upstream components | Candidate list only; none recorded as adopted or verified. |
 | Architecture and technology selections | Several choices remain proposed; see `DECISIONS.md`. |

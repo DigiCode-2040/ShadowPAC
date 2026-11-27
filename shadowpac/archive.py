@@ -9,6 +9,83 @@ from .objectives import Objective
 SCHEMA_VERSION = 1
 
 
+_METADATA_COLUMNS = {
+    "key": ("TEXT", True, True),
+    "value": ("TEXT", False, True),
+}
+
+_OBJECTIVE_COLUMNS = {
+    "objective_id": ("TEXT", True, True),
+    "title": ("TEXT", False, True),
+    "description": ("TEXT", False, True),
+    "work_type": ("TEXT", False, True),
+    "status": ("TEXT", False, True),
+    "constraints_json": ("TEXT", False, True),
+    "success_criteria_json": ("TEXT", False, True),
+    "created_at": ("TEXT", False, True),
+    "target_date": ("TEXT", False, False),
+    "review_interval_days": ("INTEGER", False, False),
+}
+
+
+def _validate_table_schema(
+    connection: sqlite3.Connection,
+    table_name: str,
+    expected_columns: dict,
+) -> None:
+    table_rows = connection.execute(
+        f"PRAGMA table_info({table_name})"
+    ).fetchall()
+    if not table_rows:
+        raise RuntimeError(
+            f"Archive table {table_name} is missing or malformed."
+        )
+
+    columns = {
+        row[1]: {
+            "type": str(row[2]).upper(),
+            "not_null": bool(row[3]),
+            "primary_key": bool(row[5]),
+        }
+        for row in table_rows
+    }
+
+    missing = set(expected_columns) - set(columns)
+    if missing:
+        raise RuntimeError(
+            f"Archive table {table_name} is missing required columns: "
+            + ", ".join(sorted(missing))
+            + "."
+        )
+
+    unexpected = set(columns) - set(expected_columns)
+    if unexpected:
+        raise RuntimeError(
+            f"Archive table {table_name} contains unsupported columns: "
+            + ", ".join(sorted(unexpected))
+            + "."
+        )
+
+    for column_name, (expected_type, expected_pk, expected_not_null) in expected_columns.items():
+        column = columns[column_name]
+        if column["type"] != expected_type:
+            raise RuntimeError(
+                f"Archive table {table_name} column {column_name} "
+                f"must use declared type {expected_type}, got "
+                f"{column['type'] or 'no type'}."
+            )
+        if column["primary_key"] != expected_pk:
+            raise RuntimeError(
+                f"Archive table {table_name} column {column_name} "
+                "has an incompatible primary-key definition."
+            )
+        if column["not_null"] != expected_not_null:
+            raise RuntimeError(
+                f"Archive table {table_name} column {column_name} "
+                "has an incompatible NOT NULL constraint."
+            )
+
+
 class Archive:
     def __init__(self, database_path: Union[str, Path]) -> None:
         if not isinstance(database_path, (str, Path)):
@@ -69,13 +146,13 @@ class Archive:
             try:
                 connection.execute(
                     "CREATE TABLE archive_metadata ("
-                    "key TEXT PRIMARY KEY,"
+                    "key TEXT NOT NULL PRIMARY KEY,"
                     "value TEXT NOT NULL"
                     ")"
                 )
                 connection.execute(
                     "CREATE TABLE objectives ("
-                    "objective_id TEXT PRIMARY KEY,"
+                    "objective_id TEXT NOT NULL PRIMARY KEY,"
                     "title TEXT NOT NULL,"
                     "description TEXT NOT NULL,"
                     "work_type TEXT NOT NULL,"
@@ -118,6 +195,17 @@ class Archive:
             raise RuntimeError(
                 "Archive metadata exists but the objectives schema is missing."
             )
+
+        _validate_table_schema(
+            connection,
+            "archive_metadata",
+            _METADATA_COLUMNS,
+        )
+        _validate_table_schema(
+            connection,
+            "objectives",
+            _OBJECTIVE_COLUMNS,
+        )
 
     def _require_connection(self) -> sqlite3.Connection:
         if self._connection is None:
@@ -171,9 +259,17 @@ class Archive:
             connection.commit()
         except sqlite3.IntegrityError as error:
             connection.rollback()
-            raise ValueError(
-                f"Objective identifier already exists: "
-                f"{objective.objective_id}"
+            existing = connection.execute(
+                "SELECT 1 FROM objectives WHERE objective_id = ?",
+                (objective.objective_id,),
+            ).fetchone()
+            if existing is not None:
+                raise ValueError(
+                    f"Objective identifier already exists: "
+                    f"{objective.objective_id}"
+                ) from error
+            raise RuntimeError(
+                "Objective write failed because of a database constraint."
             ) from error
         except sqlite3.Error:
             connection.rollback()
@@ -208,21 +304,31 @@ class Archive:
     @staticmethod
     def _objective_from_row(row: sqlite3.Row) -> Objective:
         objective_id, title, description, work_type, status, constraints_json, success_json, created_at, target_date, review_interval = row
-        constraints = json.loads(constraints_json)
-        success_criteria = json.loads(success_json)
+        try:
+            constraints = json.loads(constraints_json)
+            success_criteria = json.loads(success_json)
+        except (json.JSONDecodeError, TypeError) as error:
+            raise RuntimeError(
+                "Archive contains malformed persisted Objective collections."
+            ) from error
         if not isinstance(constraints, list) or not isinstance(
             success_criteria, list
         ):
             raise RuntimeError("Archive contains malformed Objective collections.")
-        return Objective.from_dict({
-            "objective_id": objective_id,
-            "title": title,
-            "description": description,
-            "work_type": work_type,
-            "status": status,
-            "constraints": constraints,
-            "success_criteria": success_criteria,
-            "created_at": created_at,
-            "target_date": target_date,
-            "review_interval_days": review_interval,
-        })
+        try:
+            return Objective.from_dict({
+                "objective_id": objective_id,
+                "title": title,
+                "description": description,
+                "work_type": work_type,
+                "status": status,
+                "constraints": constraints,
+                "success_criteria": success_criteria,
+                "created_at": created_at,
+                "target_date": target_date,
+                "review_interval_days": review_interval,
+            })
+        except (TypeError, ValueError) as error:
+            raise RuntimeError(
+                "Archive contains malformed persisted Objective data."
+            ) from error
