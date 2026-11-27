@@ -19,6 +19,7 @@ from .records import (
     OutcomeStatus,
     ProposalRecord,
 )
+from .archive import Archive, SCHEMA_VERSION
 
 __all__ = [
     "Objective",
@@ -36,4 +37,6 @@ __all__ = [
     "Disposition",
     "OutcomeRecord",
     "OutcomeStatus",
+    "Archive",
+    "SCHEMA_VERSION",
 ]

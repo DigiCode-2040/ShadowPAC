@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from enum import Enum
+import re
 from typing import Any, Collection, Dict, Mapping, Optional, Tuple
 
 from .objectives import (
@@ -27,6 +28,14 @@ class OutcomeStatus(str, Enum):
     PARTIAL_SUCCESS = "PARTIAL_SUCCESS"
     FAILURE = "FAILURE"
     INCONCLUSIVE = "INCONCLUSIVE"
+
+
+MAX_COST_INTEGER_DIGITS = 18
+MAX_COST_FRACTION_DIGITS = 8
+MAX_COST_STRING_LENGTH = 64
+_DECIMAL_STRING_PATTERN = re.compile(
+    r"^[0-9]+(?:\.[0-9]{1,8})?$"
+)
 
 
 def _enum_value(value: Any, enum_type: Any, field_name: str) -> Any:
@@ -77,6 +86,13 @@ class CostEstimate:
     def __post_init__(self) -> None:
         if isinstance(self.amount, bool) or isinstance(self.amount, float):
             raise ValueError("amount must be a nonnegative decimal.")
+        if isinstance(self.amount, str):
+            if len(self.amount) > MAX_COST_STRING_LENGTH:
+                raise ValueError("amount string exceeds the supported length.")
+            if not _DECIMAL_STRING_PATTERN.fullmatch(self.amount):
+                raise ValueError(
+                    "amount must use a plain ASCII decimal string."
+                )
         if isinstance(self.amount, (Decimal, int, str)):
             try:
                 amount = Decimal(str(self.amount))
@@ -88,6 +104,19 @@ class CostEstimate:
             raise ValueError("amount must be finite.")
         if amount < 0:
             raise ValueError("amount must be nonnegative.")
+
+        decimal_tuple = amount.as_tuple()
+        if decimal_tuple.exponent not in ("F", "n", "N"):
+            exponent = decimal_tuple.exponent
+        else:
+            raise ValueError("amount has an unsupported exponent.")
+
+        integer_digits = max(amount.adjusted() + 1, 0) if amount != 0 else 1
+        if integer_digits > MAX_COST_INTEGER_DIGITS:
+            raise ValueError("amount exceeds the supported integer digit limit.")
+        fractional_digits = max(-exponent, 0)
+        if fractional_digits > MAX_COST_FRACTION_DIGITS:
+            raise ValueError("amount exceeds the supported fractional digit limit.")
         object.__setattr__(self, "amount", amount)
 
         if not isinstance(self.currency, str):
@@ -112,8 +141,8 @@ class CostEstimate:
         data = _serialized_mapping(serialized, "cost estimate")
         required = {"amount", "currency", "basis"}
         _check_fields(data, required, required, "cost estimate")
-        if isinstance(data["amount"], bool):
-            raise ValueError("amount must be a nonnegative decimal.")
+        if not isinstance(data["amount"], str):
+            raise ValueError("serialized amount must be a decimal string.")
         return cls(
             amount=data["amount"],
             currency=data["currency"],

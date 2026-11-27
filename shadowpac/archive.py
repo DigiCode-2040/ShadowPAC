@@ -1,0 +1,228 @@
+import json
+import sqlite3
+from pathlib import Path
+from typing import List, Optional, Union
+
+from .objectives import Objective
+
+
+SCHEMA_VERSION = 1
+
+
+class Archive:
+    def __init__(self, database_path: Union[str, Path]) -> None:
+        if not isinstance(database_path, (str, Path)):
+            raise ValueError("database_path must be a string or Path.")
+        if isinstance(database_path, str):
+            if not database_path:
+                raise ValueError("database_path cannot be empty.")
+            if database_path != ":memory:":
+                path = Path(database_path).expanduser()
+            else:
+                path = None
+        else:
+            if not str(database_path):
+                raise ValueError("database_path cannot be empty.")
+            path = database_path.expanduser()
+
+        self.database_path = database_path
+        self._connection: Optional[sqlite3.Connection] = None
+
+        if path is not None:
+            if not path.is_absolute():
+                path = path.resolve()
+            if not path.parent.is_dir():
+                raise ValueError(
+                    "The Archive database parent directory must already exist."
+                )
+
+        try:
+            connection = sqlite3.connect(
+                str(path) if path is not None else ":memory:",
+            )
+        except sqlite3.Error as error:
+            raise RuntimeError("Could not open the Archive database.") from error
+
+        self._connection = connection
+        connection.execute("PRAGMA foreign_keys = ON")
+        try:
+            self._initialize_schema()
+        except Exception:
+            connection.close()
+            self._connection = None
+            raise
+
+    def _initialize_schema(self) -> None:
+        connection = self._require_connection()
+        rows = connection.execute(
+            "SELECT name FROM sqlite_master "
+            "WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+        ).fetchall()
+        existing_tables = {row[0] for row in rows}
+
+        if "archive_metadata" not in existing_tables:
+            if existing_tables:
+                raise RuntimeError(
+                    "Existing database has no recognizable Archive schema."
+                )
+            connection.execute("BEGIN")
+            try:
+                connection.execute(
+                    "CREATE TABLE archive_metadata ("
+                    "key TEXT PRIMARY KEY,"
+                    "value TEXT NOT NULL"
+                    ")"
+                )
+                connection.execute(
+                    "CREATE TABLE objectives ("
+                    "objective_id TEXT PRIMARY KEY,"
+                    "title TEXT NOT NULL,"
+                    "description TEXT NOT NULL,"
+                    "work_type TEXT NOT NULL,"
+                    "status TEXT NOT NULL,"
+                    "constraints_json TEXT NOT NULL,"
+                    "success_criteria_json TEXT NOT NULL,"
+                    "created_at TEXT NOT NULL,"
+                    "target_date TEXT,"
+                    "review_interval_days INTEGER"
+                    ")"
+                )
+                connection.execute(
+                    "INSERT INTO archive_metadata (key, value) "
+                    "VALUES (?, ?)",
+                    ("schema_version", str(SCHEMA_VERSION)),
+                )
+                connection.commit()
+            except sqlite3.Error:
+                connection.rollback()
+                raise
+            return
+
+        row = connection.execute(
+            "SELECT value FROM archive_metadata "
+            "WHERE key = ?",
+            ("schema_version",),
+        ).fetchone()
+        if row is None:
+            raise RuntimeError("Archive schema version is missing.")
+        try:
+            stored_version = int(row[0])
+        except (TypeError, ValueError) as error:
+            raise RuntimeError("Archive schema version is invalid.") from error
+        if stored_version != SCHEMA_VERSION:
+            raise RuntimeError(
+                "Unsupported Archive schema version "
+                f"{stored_version}; expected {SCHEMA_VERSION}."
+            )
+        if "objectives" not in existing_tables:
+            raise RuntimeError(
+                "Archive metadata exists but the objectives schema is missing."
+            )
+
+    def _require_connection(self) -> sqlite3.Connection:
+        if self._connection is None:
+            raise RuntimeError("Archive is closed.")
+        return self._connection
+
+    def close(self) -> None:
+        if self._connection is not None:
+            self._connection.close()
+            self._connection = None
+
+    def __enter__(self) -> "Archive":
+        self._require_connection()
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback) -> None:
+        self.close()
+
+    def insert_objective(self, objective: Objective) -> None:
+        if not isinstance(objective, Objective):
+            raise ValueError("objective must be an Objective.")
+        connection = self._require_connection()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                "INSERT INTO objectives ("
+                "objective_id, title, description, work_type, status, "
+                "constraints_json, success_criteria_json, created_at, "
+                "target_date, review_interval_days"
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    objective.objective_id,
+                    objective.title,
+                    objective.description,
+                    objective.work_type.value,
+                    objective.status.value,
+                    json.dumps(list(objective.constraints), ensure_ascii=True),
+                    json.dumps(
+                        list(objective.success_criteria),
+                        ensure_ascii=True,
+                    ),
+                    objective.created_at.isoformat(),
+                    (
+                        objective.target_date.isoformat()
+                        if objective.target_date is not None
+                        else None
+                    ),
+                    objective.review_interval_days,
+                ),
+            )
+            connection.commit()
+        except sqlite3.IntegrityError as error:
+            connection.rollback()
+            raise ValueError(
+                f"Objective identifier already exists: "
+                f"{objective.objective_id}"
+            ) from error
+        except sqlite3.Error:
+            connection.rollback()
+            raise
+
+    def get_objective(self, objective_id: str) -> Optional[Objective]:
+        if not isinstance(objective_id, str) or not objective_id.strip():
+            raise ValueError("objective_id must be a nonempty string.")
+        connection = self._require_connection()
+        row = connection.execute(
+            "SELECT objective_id, title, description, work_type, status, "
+            "constraints_json, success_criteria_json, created_at, "
+            "target_date, review_interval_days "
+            "FROM objectives WHERE objective_id = ?",
+            (objective_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        return self._objective_from_row(row)
+
+    def list_objectives(self) -> List[Objective]:
+        connection = self._require_connection()
+        rows = connection.execute(
+            "SELECT objective_id, title, description, work_type, status, "
+            "constraints_json, success_criteria_json, created_at, "
+            "target_date, review_interval_days "
+            "FROM objectives "
+            "ORDER BY created_at ASC, objective_id ASC"
+        ).fetchall()
+        return [self._objective_from_row(row) for row in rows]
+
+    @staticmethod
+    def _objective_from_row(row: sqlite3.Row) -> Objective:
+        objective_id, title, description, work_type, status, constraints_json, success_json, created_at, target_date, review_interval = row
+        constraints = json.loads(constraints_json)
+        success_criteria = json.loads(success_json)
+        if not isinstance(constraints, list) or not isinstance(
+            success_criteria, list
+        ):
+            raise RuntimeError("Archive contains malformed Objective collections.")
+        return Objective.from_dict({
+            "objective_id": objective_id,
+            "title": title,
+            "description": description,
+            "work_type": work_type,
+            "status": status,
+            "constraints": constraints,
+            "success_criteria": success_criteria,
+            "created_at": created_at,
+            "target_date": target_date,
+            "review_interval_days": review_interval,
+        })

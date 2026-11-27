@@ -20,6 +20,7 @@ from shadowpac.records import (
     OutcomeStatus,
     ProposalRecord,
 )
+from shadowpac.records import MAX_COST_INTEGER_DIGITS, MAX_COST_FRACTION_DIGITS, MAX_COST_STRING_LENGTH
 
 
 UTC = timezone.utc
@@ -52,6 +53,54 @@ class CostEstimateTests(unittest.TestCase):
                     CostEstimate(amount=amount, currency="USD", basis="Invalid test")
         with self.assertRaises(ValueError):
             CostEstimate(amount=Decimal("1"), currency="usd", basis="Invalid code")
+
+    def test_monetary_safety_limits_are_enforced(self):
+        with self.assertRaisesRegex(ValueError, "integer digit"):
+            CostEstimate(
+                amount=Decimal("1" + ("0" * 18)),
+                currency="USD",
+                basis="Too many integer digits",
+            )
+        with self.assertRaisesRegex(ValueError, "fractional digit"):
+            CostEstimate(
+                amount=Decimal("1.123456789"),
+                currency="USD",
+                basis="Too many fractional digits",
+            )
+        with self.assertRaisesRegex(ValueError, "length"):
+            CostEstimate(
+                amount="1" * (MAX_COST_STRING_LENGTH + 1),
+                currency="USD",
+                basis="Too long",
+            )
+        CostEstimate(
+            amount=Decimal("9" * MAX_COST_INTEGER_DIGITS),
+            currency="USD",
+            basis="Maximum integer digits",
+        )
+        CostEstimate(
+            amount=Decimal("1." + ("1" * MAX_COST_FRACTION_DIGITS)),
+            currency="USD",
+            basis="Maximum fractional digits",
+        )
+
+    def test_serialized_decimal_format_is_ascii_plain_decimal(self):
+        for amount in (
+            "1e3",
+            "1_000",
+            "١٢",
+            "+1.00",
+            ".50",
+            "1.",
+            " 1.00",
+        ):
+            with self.subTest(amount=amount):
+                with self.assertRaises(ValueError):
+                    CostEstimate.from_dict({
+                        "amount": amount,
+                        "currency": "USD",
+                        "basis": "Serialized format test",
+                    })
 
 
 class ProposalRecordTests(unittest.TestCase):
