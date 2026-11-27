@@ -11,6 +11,14 @@ from .delegation import (
     SourceType,
     TaskType,
 )
+from .records import (
+    CostEstimate,
+    DecisionRecord,
+    Disposition,
+    OutcomeRecord,
+    OutcomeStatus,
+    ProposalRecord,
+)
 
 __all__ = [
     "Objective",
@@ -22,4 +30,10 @@ __all__ = [
     "SourceType",
     "Evidence",
     "EvidenceLevel",
+    "CostEstimate",
+    "ProposalRecord",
+    "DecisionRecord",
+    "Disposition",
+    "OutcomeRecord",
+    "OutcomeStatus",
 ]

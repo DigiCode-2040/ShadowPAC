@@ -14,7 +14,9 @@ This page describes the repository state, not the intended future architecture. 
 - Documentation baseline updated for the 2026-11-27 architectural decisions, work-package sequence, and planned-versus-implemented status.
 - Implemented the SP-002A standard-library Objective data contract for tasks, projects, and initiatives. It provides enum-backed work types and lifecycle states, deterministic UTC-aware validation, optional target dates and review intervals, JSON-compatible serialization, and no execution or persistence behavior.
 - Implemented the SP-002B standard-library DelegatedTicket, SourceProvenance, and Evidence contracts. They provide enum-backed task types, source types, and evidence levels; nested JSON-compatible serialization; immutable collections; deterministic validation; and no network, execution, persistence, worker, or approval behavior.
+- Implemented the SP-002C standard-library CostEstimate, ProposalRecord, DecisionRecord, and OutcomeRecord contracts. They provide decimal monetary estimates, immutable proposal and decision records, nested JSON-compatible serialization, outcome classifications, and no approval, execution, persistence, network, or financial-transaction behavior.
 - Resolved Objective review findings F-007 through F-009: UTC normalization overflow is converted to controlled validation errors, serialized timestamps and dates use a documented Python 3.10-compatible ISO 8601 subset, and nullable Objective fields have explicit Optional annotations.
+- Resolved F-010: timestamp deserialization now rejects timezone offset hours above 23 and offset minutes above 59 before parsing, and valid offsets are normalized to UTC.
 
 The prototype does not perform external research, model inference, private-data filtering, arbitrary execution, or persistent audit logging.
 
@@ -23,7 +25,7 @@ The prototype does not perform external research, model inference, private-data 
 | Area | Current status |
 |---|---|
 | Application setup/run instructions | `python -m shadowpac` from the repository root; standard library only. Python 3.10+ is the declared target; tested on 3.12 and 3.14, not 3.10 or 3.11. |
-| Automated tests | `python -m unittest discover -s tests -v`; all 41 tests pass on Python 3.14.3. This includes the existing CLI and workflow tests plus Objective and SP-002B contract tests. |
+| Automated tests | `python -m unittest discover -s tests -v`; all 56 tests pass on Python 3.14.3. This includes the existing CLI and workflow tests plus Objective, SP-002B, and SP-002C contract tests. |
 | Security acceptance checks | Planned in `ShadowPAC_Project_Reference.md` and `SECURITY.md`; not executed. |
 | Upstream components | Candidate list only; none recorded as adopted or verified. |
 | Architecture and technology selections | Several choices remain proposed; see `DECISIONS.md`. |

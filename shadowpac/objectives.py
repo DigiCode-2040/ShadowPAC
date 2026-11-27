@@ -90,9 +90,20 @@ def _parse_iso_datetime(value: Any, field_name: str) -> datetime:
             f"{field_name} must use the supported ISO 8601 YYYY-MM-DDTHH:MM:SS "
             "with optional fractional seconds and Z or an offset."
         )
+    if normalized_value.endswith("Z"):
+        normalized_offset = "+00:00"
+    else:
+        normalized_offset = normalized_value[-6:]
+        if normalized_offset[0] in ("+", "-"):
+            offset_hour = int(normalized_offset[1:3])
+            offset_minute = int(normalized_offset[4:6])
+            if offset_hour > 23 or offset_minute > 59:
+                raise ValueError(
+                    f"{field_name} has an invalid ISO 8601 timezone offset."
+                )
     try:
         parsed = datetime.fromisoformat(
-            normalized_value[:-1] + "+00:00"
+            normalized_value[:-1] + normalized_offset
             if normalized_value.endswith("Z")
             else normalized_value
         )
