@@ -4,17 +4,30 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import date, datetime, timezone
 from pathlib import Path
 
 from shadowpac.archive import Archive, SCHEMA_VERSION
+from shadowpac.delegation import (
+    DelegatedTicket,
+    Evidence,
+    EvidenceLevel,
+    SourceProvenance,
+    SourceType,
+    TaskType,
+)
 from shadowpac.objectives import Objective
 
 
 UTC = timezone.utc
 
 
-def objective(identifier="objective-001", status="DRAFT"):
+def objective(
+    identifier="objective-001",
+    status="DRAFT",
+    review_interval_days=7,
+):
     return Objective(
         objective_id=identifier,
         title=f"Objective {identifier}",
@@ -25,7 +38,7 @@ def objective(identifier="objective-001", status="DRAFT"):
         success_criteria=("Record synthetic recommendations.",),
         created_at=datetime(2026, 11, 27, 15, 30, tzinfo=UTC),
         target_date=date(2026, 12, 1),
-        review_interval_days=7,
+        review_interval_days=review_interval_days,
     )
 
 
@@ -150,7 +163,7 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(restored, original)
         archive.close()
 
-    def test_parameterized_queries_and_failed_write_roll_back(self):
+    def test_parameterized_objective_identifier_query(self):
         archive = Archive(":memory:")
         odd = objective("objective-'quote")
         archive.insert_objective(odd)
@@ -180,7 +193,7 @@ class ArchiveTests(unittest.TestCase):
             connection = sqlite3.connect(str(path))
             connection.execute(
                 "CREATE TABLE archive_metadata "
-                "(key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+                "(key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL)"
             )
             connection.execute(
                 "INSERT INTO archive_metadata (key, value) "
@@ -364,3 +377,516 @@ class ArchiveTests(unittest.TestCase):
             ):
                 reopened.get_objective("objective-001")
             reopened.close()
+
+    def test_metadata_missing_value_column_is_rejected_before_query(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "archive.sqlite3"
+            connection = sqlite3.connect(str(path))
+            connection.execute(
+                "CREATE TABLE archive_metadata "
+                "(key TEXT NOT NULL PRIMARY KEY)"
+            )
+            connection.execute(
+                "INSERT INTO archive_metadata (key) "
+                "VALUES ('schema_version')"
+            )
+            connection.execute(
+                "CREATE TABLE objectives "
+                "(objective_id TEXT NOT NULL PRIMARY KEY)"
+            )
+            connection.commit()
+            connection.close()
+
+            with self.assertRaisesRegex(RuntimeError, "missing required columns"):
+                Archive(path)
+
+            verification = sqlite3.connect(str(path))
+            metadata_columns = verification.execute(
+                "PRAGMA table_info(archive_metadata)"
+            ).fetchall()
+            verification.close()
+            self.assertEqual(
+                [column[1] for column in metadata_columns],
+                ["key"],
+            )
+
+    def test_oversized_review_interval_is_rejected_before_transaction(self):
+        archive = Archive(":memory:")
+        oversized = objective(
+            "oversized",
+            review_interval_days=2 ** 63,
+        )
+        with self.assertRaisesRegex(ValueError, "SQLite INTEGER range"):
+            archive.insert_objective(oversized)
+        self.assertFalse(archive._require_connection().in_transaction)
+
+        archive.insert_objective(objective("existing"))
+        self.assertIsNotNone(archive.get_objective("existing"))
+        archive.insert_objective(objective("after-recovery"))
+        self.assertIsNotNone(archive.get_objective("after-recovery"))
+        archive.close()
+
+    def test_non_sqlite_exception_during_write_rolls_back_transaction(self):
+        archive = Archive(":memory:")
+        archive.insert_objective(objective("existing"))
+
+        with patch.object(
+            Archive,
+            "_insert_objective_row",
+            side_effect=RuntimeError("synthetic write failure"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "synthetic write failure"):
+                archive.insert_objective(objective("blocked"))
+
+        connection = archive._require_connection()
+        self.assertFalse(connection.in_transaction)
+        self.assertIsNotNone(archive.get_objective("existing"))
+        self.assertIsNone(archive.get_objective("blocked"))
+
+        archive.insert_objective(objective("after-recovery"))
+        self.assertIsNotNone(archive.get_objective("after-recovery"))
+        archive.close()
+
+    def test_new_database_initializes_schema_version_two(self):
+        archive = Archive(":memory:")
+        connection = archive._require_connection()
+        version = connection.execute(
+            "SELECT value FROM archive_metadata WHERE key = ?",
+            ("schema_version",),
+        ).fetchone()[0]
+        tables = {
+            row[0] for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            ).fetchall()
+        }
+        self.assertEqual(int(version), 2)
+        self.assertIn("delegated_tickets", tables)
+        self.assertIn("evidence", tables)
+        archive.close()
+
+    def test_version_one_database_requires_explicit_upgrade(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "archive.sqlite3"
+            create_valid_version_one_database(path)
+            with self.assertRaisesRegex(RuntimeError, "explicit upgrade"):
+                Archive(path)
+
+    def test_explicit_upgrade_preserves_objectives(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "archive.sqlite3"
+            create_valid_version_one_database(path)
+            connection = sqlite3.connect(str(path))
+            original = objective("preserved")
+            connection.execute(
+                "INSERT INTO objectives ("
+                "objective_id, title, description, work_type, status, "
+                "constraints_json, success_criteria_json, created_at, "
+                "target_date, review_interval_days"
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    original.objective_id,
+                    original.title,
+                    original.description,
+                    original.work_type.value,
+                    original.status.value,
+                    '["Maximum seven days."]',
+                    '["Record synthetic recommendations."]',
+                    original.created_at.isoformat(),
+                    "2026-12-01",
+                    7,
+                ),
+            )
+            connection.commit()
+            connection.close()
+
+            Archive.upgrade_to_v2(path)
+            reopened = Archive(path)
+            self.assertIsNotNone(reopened.get_objective("preserved"))
+            reopened.close()
+
+    def test_failed_upgrade_rolls_back(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "archive.sqlite3"
+            create_valid_version_one_database(path)
+
+            def fail_after_delegated(connection):
+                connection.execute(
+                    "CREATE TABLE delegated_tickets ("
+                    "ticket_id TEXT NOT NULL PRIMARY KEY)"
+                )
+                raise RuntimeError("synthetic upgrade failure")
+
+            with patch.object(
+                Archive,
+                "_create_version_two_tables",
+                side_effect=fail_after_delegated,
+            ):
+                with self.assertRaisesRegex(
+                    RuntimeError,
+                    "synthetic upgrade failure",
+                ):
+                    Archive.upgrade_to_v2(path)
+
+            verification = sqlite3.connect(str(path))
+            version = verification.execute(
+                "SELECT value FROM archive_metadata WHERE key = ?",
+                ("schema_version",),
+            ).fetchone()[0]
+            evidence_table = verification.execute(
+                "SELECT 1 FROM sqlite_master "
+                "WHERE type = 'table' AND name = 'evidence'"
+            ).fetchone()
+            verification.close()
+            self.assertEqual(version, "1")
+            self.assertIsNone(evidence_table)
+
+    def test_ticket_insertion_retrieval_and_objective_listing(self):
+        archive = Archive(":memory:")
+        archive.insert_objective(objective("objective-001"))
+        for identifier in ("ticket-b", "ticket-a"):
+            ticket = DelegatedTicket(
+                ticket_id=identifier,
+                objective_id="objective-001",
+                requested_by="Vanguard",
+                task_type=TaskType.RESEARCH,
+                instruction="Inspect synthetic capabilities.",
+                constraints=("No installation.",),
+                expected_output="Synthetic summary.",
+                created_at=datetime(
+                    2026,
+                    11,
+                    27,
+                    15,
+                    30,
+                    tzinfo=timezone.utc,
+                ),
+            )
+            archive.insert_delegated_ticket(ticket)
+
+        restored = archive.get_delegated_ticket("ticket-a")
+        self.assertEqual(restored.ticket_id, "ticket-a")
+        listed = archive.list_delegated_tickets("objective-001")
+        self.assertEqual(
+            [ticket.ticket_id for ticket in listed],
+            ["ticket-a", "ticket-b"],
+        )
+        archive.close()
+
+    def test_missing_objective_rejects_ticket_insertion(self):
+        archive = Archive(":memory:")
+        ticket = DelegatedTicket(
+            ticket_id="ticket-missing-parent",
+            objective_id="missing",
+            requested_by="Vanguard",
+            task_type="ANALYSIS",
+            instruction="Synthetic analysis.",
+            constraints=(),
+            expected_output="Synthetic result.",
+            created_at=datetime(2026, 11, 27, tzinfo=timezone.utc),
+        )
+        with self.assertRaisesRegex(ValueError, "Parent Objective"):
+            archive.insert_delegated_ticket(ticket)
+        archive.close()
+
+    def test_duplicate_ticket_identifier_is_rejected(self):
+        archive = Archive(":memory:")
+        archive.insert_objective(objective("objective-001"))
+        ticket = DelegatedTicket(
+            ticket_id="ticket-duplicate",
+            objective_id="objective-001",
+            requested_by="Vanguard",
+            task_type="VALIDATION",
+            instruction="Synthetic validation.",
+            constraints=(),
+            expected_output="Synthetic result.",
+            created_at=datetime(2026, 11, 27, tzinfo=timezone.utc),
+        )
+        archive.insert_delegated_ticket(ticket)
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            archive.insert_delegated_ticket(ticket)
+        archive.close()
+
+    def test_evidence_round_trip_and_ticket_listing(self):
+        archive = Archive(":memory:")
+        archive.insert_objective(objective("objective-001"))
+        ticket = DelegatedTicket(
+            ticket_id="ticket-001",
+            objective_id="objective-001",
+            requested_by="Vanguard",
+            task_type="RESEARCH",
+            instruction="Inspect synthetic source metadata.",
+            constraints=("No live research.",),
+            expected_output="Synthetic evidence.",
+            created_at=datetime(2026, 11, 27, tzinfo=timezone.utc),
+        )
+        archive.insert_delegated_ticket(ticket)
+        evidence = Evidence(
+            evidence_id="evidence-b",
+            ticket_id="ticket-001",
+            summary="Synthetic finding.",
+            provenance=SourceProvenance(
+                source_type=SourceType.SYNTHETIC,
+                source_ref="synthetic://fixture",
+                title="Synthetic fixture",
+                retrieved_at=datetime(
+                    2026,
+                    11,
+                    27,
+                    tzinfo=timezone.utc,
+                ),
+                revision="fixture-1",
+            ),
+            evidence_level=EvidenceLevel.SYNTHETIC,
+            limitations=("Not live source evidence.",),
+        )
+        archive.insert_evidence(evidence)
+
+        restored = archive.get_evidence("evidence-b")
+        self.assertEqual(restored, evidence)
+        listed = archive.list_evidence("ticket-001")
+        self.assertEqual([item.evidence_id for item in listed], ["evidence-b"])
+        archive.close()
+
+    def test_missing_ticket_rejects_evidence_insertion(self):
+        archive = Archive(":memory:")
+        evidence = Evidence(
+            evidence_id="evidence-missing",
+            ticket_id="missing",
+            summary="Synthetic finding.",
+            provenance=SourceProvenance(
+                source_type=SourceType.SYNTHETIC,
+                source_ref="synthetic://fixture",
+                title="Synthetic fixture",
+            ),
+            evidence_level=EvidenceLevel.SYNTHETIC,
+            limitations=("Synthetic only.",),
+        )
+        with self.assertRaisesRegex(ValueError, "Parent DelegatedTicket"):
+            archive.insert_evidence(evidence)
+        archive.close()
+
+    def test_duplicate_evidence_identifier_is_rejected(self):
+        archive = Archive(":memory:")
+        archive.insert_objective(objective("objective-001"))
+        ticket = DelegatedTicket(
+            ticket_id="ticket-001",
+            objective_id="objective-001",
+            requested_by="Vanguard",
+            task_type="VALIDATION",
+            instruction="Synthetic validation.",
+            constraints=(),
+            expected_output="Synthetic result.",
+            created_at=datetime(2026, 11, 27, tzinfo=timezone.utc),
+        )
+        archive.insert_delegated_ticket(ticket)
+        evidence = Evidence(
+            evidence_id="evidence-duplicate",
+            ticket_id="ticket-001",
+            summary="Synthetic finding.",
+            provenance=SourceProvenance(
+                source_type=SourceType.SYNTHETIC,
+                source_ref="synthetic://fixture",
+                title="Synthetic fixture",
+            ),
+            evidence_level=EvidenceLevel.SYNTHETIC,
+            limitations=("Synthetic only.",),
+        )
+        archive.insert_evidence(evidence)
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            archive.insert_evidence(evidence)
+        archive.close()
+
+    def test_malformed_persisted_ticket_and_evidence_are_rejected(self):
+        archive = Archive(":memory:")
+        archive.insert_objective(objective("objective-001"))
+        ticket = DelegatedTicket(
+            ticket_id="ticket-malformed",
+            objective_id="objective-001",
+            requested_by="Vanguard",
+            task_type="ANALYSIS",
+            instruction="Synthetic analysis.",
+            constraints=("No execution.",),
+            expected_output="Synthetic result.",
+            created_at=datetime(2026, 11, 27, tzinfo=timezone.utc),
+        )
+        archive.insert_delegated_ticket(ticket)
+        evidence = Evidence(
+            evidence_id="evidence-malformed",
+            ticket_id="ticket-001",
+            summary="Synthetic finding.",
+            provenance=SourceProvenance(
+                source_type=SourceType.SYNTHETIC,
+                source_ref="synthetic://fixture",
+                title="Synthetic fixture",
+            ),
+            evidence_level=EvidenceLevel.SYNTHETIC,
+            limitations=("Synthetic only.",),
+        )
+        with self.assertRaises(ValueError):
+            archive.insert_evidence(evidence)
+
+        connection = archive._require_connection()
+        connection.execute(
+            "UPDATE delegated_tickets SET constraints_json = ? "
+            "WHERE ticket_id = ?",
+            ("not-json", "ticket-malformed"),
+        )
+        connection.commit()
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "malformed persisted DelegatedTicket",
+        ):
+            archive.get_delegated_ticket("ticket-malformed")
+        archive.close()
+
+    def test_synthetic_end_to_end_objective_ticket_evidence_persistence(self):
+        archive = Archive(":memory:")
+        original = objective("objective-vanguard")
+        archive.insert_objective(original)
+        ticket = DelegatedTicket(
+            ticket_id="ticket-vanguard",
+            objective_id=original.objective_id,
+            requested_by="Vanguard",
+            task_type=TaskType.VALIDATION,
+            instruction="Inspect documented capabilities.",
+            constraints=("No installation.",),
+            expected_output="Synthetic review.",
+            created_at=datetime(2026, 11, 27, tzinfo=timezone.utc),
+        )
+        archive.insert_delegated_ticket(ticket)
+        evidence = Evidence(
+            evidence_id="evidence-vanguard",
+            ticket_id=ticket.ticket_id,
+            summary="Synthetic improvement finding.",
+            provenance=SourceProvenance(
+                source_type=SourceType.SYNTHETIC,
+                source_ref="synthetic://vanguard",
+                title="Vanguard synthetic fixture",
+                revision="fixture-1",
+            ),
+            evidence_level=EvidenceLevel.SYNTHETIC,
+            limitations=("No live source inspection.",),
+        )
+        archive.insert_evidence(evidence)
+
+        self.assertEqual(
+            archive.get_objective(original.objective_id),
+            original,
+        )
+        self.assertEqual(
+            archive.get_delegated_ticket(ticket.ticket_id),
+            ticket,
+        )
+        self.assertEqual(
+            archive.get_evidence(evidence.evidence_id),
+            evidence,
+        )
+        archive.close()
+
+    def test_persistence_across_close_and_reopen(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "archive.sqlite3"
+            archive = Archive(path)
+            archive.insert_objective(objective("objective-001"))
+            ticket = DelegatedTicket(
+                ticket_id="ticket-001",
+                objective_id="objective-001",
+                requested_by="Vanguard",
+                task_type="RESEARCH",
+                instruction="Synthetic research.",
+                constraints=(),
+                expected_output="Synthetic result.",
+                created_at=datetime(2026, 11, 27, tzinfo=timezone.utc),
+            )
+            archive.insert_delegated_ticket(ticket)
+            evidence = Evidence(
+                evidence_id="evidence-001",
+                ticket_id="ticket-001",
+                summary="Synthetic result.",
+                provenance=SourceProvenance(
+                    source_type=SourceType.SYNTHETIC,
+                    source_ref="synthetic://fixture",
+                    title="Synthetic fixture",
+                ),
+                evidence_level=EvidenceLevel.SYNTHETIC,
+                limitations=("Synthetic only.",),
+            )
+            archive.insert_evidence(evidence)
+            archive.close()
+
+            reopened = Archive(path)
+            self.assertEqual(
+                reopened.get_delegated_ticket("ticket-001"),
+                ticket,
+            )
+            self.assertEqual(
+                reopened.get_evidence("evidence-001"),
+                evidence,
+            )
+            reopened.close()
+
+    def test_malformed_persisted_evidence_is_rejected(self):
+        archive = Archive(":memory:")
+        archive.insert_objective(objective("objective-001"))
+        ticket = DelegatedTicket(
+            ticket_id="ticket-001",
+            objective_id="objective-001",
+            requested_by="Vanguard",
+            task_type="VALIDATION",
+            instruction="Synthetic validation.",
+            constraints=(),
+            expected_output="Synthetic result.",
+            created_at=datetime(2026, 11, 27, tzinfo=timezone.utc),
+        )
+        archive.insert_delegated_ticket(ticket)
+        evidence = Evidence(
+            evidence_id="evidence-001",
+            ticket_id="ticket-001",
+            summary="Synthetic result.",
+            provenance=SourceProvenance(
+                source_type=SourceType.SYNTHETIC,
+                source_ref="synthetic://fixture",
+                title="Synthetic fixture",
+            ),
+            evidence_level=EvidenceLevel.SYNTHETIC,
+            limitations=("Synthetic only.",),
+        )
+        archive.insert_evidence(evidence)
+        connection = archive._require_connection()
+        connection.execute(
+            "UPDATE evidence SET provenance_json = ? "
+            "WHERE evidence_id = ?",
+            ("not-json", "evidence-001"),
+        )
+        connection.commit()
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "malformed persisted Evidence",
+        ):
+            archive.get_evidence("evidence-001")
+        archive.close()
+
+    def test_missing_or_incompatible_foreign_keys_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "archive.sqlite3"
+            archive = Archive(path)
+            archive.close()
+
+            connection = sqlite3.connect(str(path))
+            connection.execute(
+                "ALTER TABLE evidence RENAME TO evidence_old"
+            )
+            connection.execute(
+                "CREATE TABLE evidence ("
+                "evidence_id TEXT NOT NULL PRIMARY KEY,"
+                "ticket_id TEXT NOT NULL,"
+                "summary TEXT NOT NULL,"
+                "provenance_json TEXT NOT NULL,"
+                "evidence_level TEXT NOT NULL,"
+                "limitations_json TEXT NOT NULL)"
+            )
+            connection.commit()
+            connection.close()
+
+            with self.assertRaisesRegex(RuntimeError, "missing the required foreign key"):
+                Archive(path)
