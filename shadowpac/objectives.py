@@ -1,7 +1,8 @@
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from enum import Enum
-from typing import Any, Collection, Dict, Mapping, Tuple
+import re
+from typing import Any, Collection, Dict, Mapping, Optional, Tuple
 
 
 class WorkType(str, Enum):
@@ -16,6 +17,15 @@ class ObjectiveStatus(str, Enum):
     PAUSED = "PAUSED"
     COMPLETED = "COMPLETED"
     CANCELLED = "CANCELLED"
+
+
+_DATE_PATTERN = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+_TIMESTAMP_PATTERN = re.compile(
+    r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T"
+    r"[0-9]{2}:[0-9]{2}:[0-9]{2}"
+    r"(?:\.[0-9]{1,6})?"
+    r"(?:Z|[+-][0-9]{2}:[0-9]{2})$"
+)
 
 
 def _require_nonempty_string(value: Any, field_name: str) -> str:
@@ -41,6 +51,58 @@ def _normalize_string_collection(
     return tuple(normalized)
 
 
+def _normalize_utc_datetime(value: Any, field_name: str) -> datetime:
+    if not isinstance(value, datetime):
+        raise ValueError(f"{field_name} must be a timezone-aware datetime.")
+    if value.tzinfo is None:
+        raise ValueError(f"{field_name} must be timezone-aware.")
+    try:
+        if value.utcoffset() is None:
+            raise ValueError(f"{field_name} must be timezone-aware.")
+        return value.astimezone(timezone.utc)
+    except (OverflowError, ValueError) as error:
+        raise ValueError(
+            f"{field_name} cannot be normalized to UTC."
+        ) from error
+
+
+def _parse_iso_date(value: Any, field_name: str) -> date:
+    if not isinstance(value, str):
+        raise ValueError(f"{field_name} must be an ISO 8601 date string.")
+    if not _DATE_PATTERN.fullmatch(value):
+        raise ValueError(
+            f"{field_name} must use the supported YYYY-MM-DD ISO 8601 format."
+        )
+    try:
+        return date.fromisoformat(value)
+    except ValueError as error:
+        raise ValueError(f"{field_name} must be a valid ISO 8601 date.") from error
+
+
+def _parse_iso_datetime(value: Any, field_name: str) -> datetime:
+    if not isinstance(value, str):
+        raise ValueError(f"{field_name} must be an ISO 8601 datetime string.")
+    normalized_value = value.strip()
+    if not normalized_value:
+        raise ValueError(f"{field_name} cannot be empty.")
+    if not _TIMESTAMP_PATTERN.fullmatch(normalized_value):
+        raise ValueError(
+            f"{field_name} must use the supported ISO 8601 YYYY-MM-DDTHH:MM:SS "
+            "with optional fractional seconds and Z or an offset."
+        )
+    try:
+        parsed = datetime.fromisoformat(
+            normalized_value[:-1] + "+00:00"
+            if normalized_value.endswith("Z")
+            else normalized_value
+        )
+    except (TypeError, ValueError) as error:
+        raise ValueError(
+            f"{field_name} must be a valid ISO 8601 datetime."
+        ) from error
+    return _normalize_utc_datetime(parsed, field_name)
+
+
 @dataclass(frozen=True)
 class Objective:
     objective_id: str
@@ -50,9 +112,9 @@ class Objective:
     status: ObjectiveStatus = ObjectiveStatus.DRAFT
     constraints: Tuple[str, ...] = ()
     success_criteria: Tuple[str, ...] = ()
-    created_at: datetime = None
-    target_date: date = None
-    review_interval_days: int = None
+    created_at: Optional[datetime] = None
+    target_date: Optional[date] = None
+    review_interval_days: Optional[int] = None
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -106,14 +168,10 @@ class Objective:
             ),
         )
 
-        if not isinstance(self.created_at, datetime):
-            raise ValueError("created_at must be a timezone-aware datetime.")
-        if self.created_at.tzinfo is None or self.created_at.utcoffset() is None:
-            raise ValueError("created_at must be timezone-aware.")
         object.__setattr__(
             self,
             "created_at",
-            self.created_at.astimezone(timezone.utc),
+            _normalize_utc_datetime(self.created_at, "created_at"),
         )
 
         if self.target_date is not None:
@@ -191,29 +249,14 @@ class Objective:
         constraints = serialized.get("constraints", [])
         success_criteria = serialized.get("success_criteria", [])
 
-        if not isinstance(serialized["created_at"], str):
-            raise ValueError("created_at must be an ISO 8601 string.")
-        created_at_text = serialized["created_at"]
-        if not created_at_text.strip():
-            raise ValueError("created_at cannot be empty.")
-        try:
-            created_at = datetime.fromisoformat(
-                created_at_text.replace("Z", "+00:00")
-            )
-        except (TypeError, ValueError) as error:
-            raise ValueError("created_at must be a valid ISO 8601 datetime.") from error
+        created_at = _parse_iso_datetime(
+            serialized["created_at"], "created_at"
+        )
 
         target_date_value = serialized.get("target_date")
         target_date = None
         if target_date_value is not None:
-            if not isinstance(target_date_value, str):
-                raise ValueError("target_date must be an ISO 8601 date string.")
-            if not target_date_value.strip():
-                raise ValueError("target_date cannot be empty.")
-            try:
-                target_date = date.fromisoformat(target_date_value)
-            except (TypeError, ValueError) as error:
-                raise ValueError("target_date must be a valid ISO 8601 date.") from error
+            target_date = _parse_iso_date(target_date_value, "target_date")
 
         return cls(
             objective_id=serialized["objective_id"],

@@ -20,8 +20,8 @@ The following work-package sequence implements the 2026-11-27 approved architect
 |---|---|---|
 | SP-001 | Architectural baseline update. | Complete |
 | SP-002 | Universal data contracts. | In progress |
-| SP-002A | Core objective model. | Implemented |
-| SP-002B | Delegated tickets, evidence, and provenance. | Planned |
+| SP-002A | Core objective model. | Reviewed |
+| SP-002B | Delegated tickets, evidence, and provenance. | Implemented |
 | SP-002C | Proposals, decisions, and outcomes. | Planned |
 | SP-003 | Persistent Archive. | Planned |
 | SP-004 | Aegis policy enforcement. | Planned |
