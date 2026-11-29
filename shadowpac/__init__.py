@@ -21,6 +21,7 @@ from .records import (
 )
 from .archive import Archive, SCHEMA_VERSION
 from .aegis import (
+    ClassifiedDisclosureValue,
     DisclosureClassification,
     DisclosureDecision,
     DisclosureDisposition,
@@ -49,6 +50,7 @@ __all__ = [
     "OutcomeStatus",
     "Archive",
     "SCHEMA_VERSION",
+    "ClassifiedDisclosureValue",
     "DisclosureClassification",
     "DisclosureDecision",
     "DisclosureDisposition",

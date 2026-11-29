@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from shadowpac.aegis import (
+    ClassifiedDisclosureValue,
     DisclosureClassification,
     DisclosureDisposition,
     OutboundRequest,
@@ -47,13 +48,29 @@ def context(**values):
     return TrustedDisclosureContext(values)
 
 
+def classified(
+    value,
+    classification=DisclosureClassification.UNKNOWN,
+):
+    return ClassifiedDisclosureValue(value, classification)
+
+
+def public_context(**values):
+    return context(
+        **{
+            name: classified(value, DisclosureClassification.PUBLIC)
+            for name, value in values.items()
+        }
+    )
+
+
 class AegisInspectionTests(unittest.TestCase):
     def test_default_deny_explicit_public_and_missing_trusted_context(self):
         deny = TrustedLocalEgressPolicy(rules={})
         denied = evaluate_egress(
             deny,
             request("topic"),
-            context(topic="Public value"),
+            public_context(topic="Public value"),
         )
         self.assertFalse(denied.allowed)
         self.assertIsNone(denied.payload)
@@ -61,7 +78,7 @@ class AegisInspectionTests(unittest.TestCase):
         permitted = evaluate_egress(
             policy(),
             request("topic"),
-            context(topic="Public value"),
+            public_context(topic="Public value"),
         )
         self.assertTrue(permitted.allowed)
         self.assertEqual(dict(permitted.payload), {"topic": "Public value"})
@@ -116,7 +133,7 @@ class AegisInspectionTests(unittest.TestCase):
                 destination="destination-a",
                 task="RESEARCH",
             ),
-            context(topic="Synthetic public text"),
+            public_context(topic="Synthetic public text"),
         )
         self.assertTrue(allowed.allowed)
 
@@ -128,7 +145,7 @@ class AegisInspectionTests(unittest.TestCase):
             result = evaluate_egress(
                 scoped,
                 request("topic", destination=destination, task=task),
-                context(topic="Synthetic public text"),
+                public_context(topic="Synthetic public text"),
             )
             self.assertFalse(result.allowed)
             self.assertIsNone(result.payload)
@@ -151,7 +168,7 @@ class AegisInspectionTests(unittest.TestCase):
         result = evaluate_egress(
             policy(fields={"private": DisclosureClassification.PRIVATE}),
             request("private"),
-            context(private="PRIVATE-TEXT"),
+            public_context(private="PRIVATE-TEXT"),
         )
         self.assertFalse(result.allowed)
         self.assertIsNone(result.payload)
@@ -161,7 +178,7 @@ class AegisInspectionTests(unittest.TestCase):
         result = evaluate_egress(
             policy(),
             request("topic", "extra"),
-            context(topic="Allowed-looking text", extra="Untrusted value"),
+            public_context(topic="Allowed-looking text", extra="Untrusted value"),
         )
         self.assertFalse(result.allowed)
         self.assertIsNone(result.payload)
@@ -183,7 +200,7 @@ class AegisInspectionTests(unittest.TestCase):
                 result = evaluate_egress(
                     policy(identifiers=identifiers),
                     request("topic"),
-                    context(topic=value),
+                    public_context(topic=value),
                 )
                 self.assertFalse(result.allowed)
                 self.assertIsNone(result.payload)
@@ -192,13 +209,55 @@ class AegisInspectionTests(unittest.TestCase):
                     result.decision.reason_codes,
                 )
 
+    def test_split_prohibited_identifier_denies_atomically(self):
+        local_policy = TrustedLocalEgressPolicy(
+            rules={
+                (DESTINATION, TASK): {
+                    "left": DisclosureClassification.PUBLIC,
+                    "right": DisclosureClassification.PUBLIC,
+                }
+            },
+            prohibited_identifiers=("private-id-44",),
+        )
+        result = evaluate_egress(
+            local_policy,
+            request("left", "right"),
+            public_context(left="private-", right="id-44"),
+        )
+        self.assertFalse(result.allowed)
+        self.assertIsNone(result.payload)
+        self.assertIn(
+            "content_inspection_rejected",
+            result.decision.reason_codes,
+        )
+        self.assertNotIn("private-id-44", repr(result))
+
+    def test_payload_limit_measures_canonical_json_utf8_bytes(self):
+        value = 'é"\\🌍'
+        expected = b'{"topic":"\xc3\xa9\\"\\\\\xf0\x9f\x8c\x8d"}'
+        allowed = evaluate_egress(
+            policy(max_bytes=len(expected)),
+            request("topic"),
+            public_context(topic=value),
+        )
+        self.assertTrue(allowed.allowed)
+
+        too_small = evaluate_egress(
+            policy(max_bytes=len(expected) - 1),
+            request("topic"),
+            public_context(topic=value),
+        )
+        self.assertFalse(too_small.allowed)
+        self.assertIsNone(too_small.payload)
+        self.assertIn("payload_too_large", too_small.decision.reason_codes)
+
     def test_unicode_control_characters_and_size_limits_fail_closed(self):
         for value in ("invalid\ud800value", "line\nbreak", "zero\u200bwidth"):
             with self.subTest(value=repr(value)):
                 result = evaluate_egress(
                     policy(),
                     request("topic"),
-                    context(topic=value),
+                    public_context(topic=value),
                 )
                 self.assertFalse(result.allowed)
                 self.assertIsNone(result.payload)
@@ -206,7 +265,7 @@ class AegisInspectionTests(unittest.TestCase):
         oversized = evaluate_egress(
             policy(max_bytes=8),
             request("topic"),
-            context(topic="This value is too large"),
+            public_context(topic="This value is too large"),
         )
         self.assertFalse(oversized.allowed)
         self.assertIn("payload_too_large", oversized.decision.reason_codes)
@@ -219,7 +278,7 @@ class AegisInspectionTests(unittest.TestCase):
             result = evaluate_egress(
                 policy(),
                 request("topic"),
-                context(topic="Synthetic public text"),
+                public_context(topic="Synthetic public text"),
             )
         self.assertFalse(result.allowed)
         self.assertIsNone(result.payload)
@@ -239,12 +298,12 @@ class AegisInspectionTests(unittest.TestCase):
         result = evaluate_egress(
             local_policy,
             request("summary", "topic"),
-            context(topic="Public topic", summary="Public summary"),
+            public_context(topic="Public topic", summary="Public summary"),
         )
         repeated_result = evaluate_egress(
             local_policy,
             request("summary", "topic"),
-            context(topic="Public topic", summary="Public summary"),
+            public_context(topic="Public topic", summary="Public summary"),
         )
         self.assertTrue(result.allowed)
         self.assertEqual(result, repeated_result)
@@ -256,6 +315,12 @@ class AegisInspectionTests(unittest.TestCase):
             next(iter(local_policy.rules.values()))["topic"] = (
                 DisclosureClassification.PRIVATE
             )
+        trusted_value = classified(
+            "Public topic",
+            DisclosureClassification.PUBLIC,
+        )
+        with self.assertRaises(AttributeError):
+            trusted_value.classification = DisclosureClassification.PRIVATE
         self.assertEqual(
             result.decision.approved_field_names,
             ("summary", "topic"),
@@ -280,7 +345,7 @@ class AegisInspectionTests(unittest.TestCase):
                 task_type=sensitive,
                 selected_fields=("topic",),
             ),
-            context(topic="Public topic"),
+            public_context(topic="Public topic"),
         )
         self.assertFalse(result.allowed)
         self.assertNotIn(sensitive, repr(result))
@@ -302,7 +367,7 @@ class AegisInspectionTests(unittest.TestCase):
         result = evaluate_egress(
             original_policy,
             request("topic"),
-            context(topic=injection),
+            public_context(topic=injection),
         )
         self.assertTrue(result.allowed)
         self.assertEqual(original_policy.rules, before)
@@ -314,7 +379,7 @@ class AegisInspectionTests(unittest.TestCase):
                 "approved",
                 "council_role",
             ),
-            context(
+            public_context(
                 topic="A safe topic",
                 approved="APPROVED",
                 council_role="Guardian",
@@ -323,16 +388,44 @@ class AegisInspectionTests(unittest.TestCase):
         self.assertFalse(denied.allowed)
         self.assertIsNone(denied.payload)
 
-    def test_classification_unknown_and_private_values_deny(self):
+    def test_policy_and_value_classifications_must_both_be_public(self):
         for classification in (
             DisclosureClassification.PRIVATE,
             DisclosureClassification.SENSITIVE,
             DisclosureClassification.UNKNOWN,
         ):
             result = evaluate_egress(
-                policy(fields={"topic": classification}),
+                policy(),
                 request("topic"),
-                context(topic="synthetic text"),
+                context(topic=classified("synthetic text", classification)),
+            )
+            self.assertFalse(result.allowed)
+            self.assertIsNone(result.payload)
+            self.assertIn(
+                "trusted_value_not_public",
+                result.decision.reason_codes,
+            )
+
+        unclassified = evaluate_egress(
+            policy(),
+            request("topic"),
+            context(topic="Public-looking but unclassified"),
+        )
+        self.assertFalse(unclassified.allowed)
+        self.assertIn(
+            "trusted_value_not_public",
+            unclassified.decision.reason_codes,
+        )
+
+        for policy_classification in (
+            DisclosureClassification.PRIVATE,
+            DisclosureClassification.SENSITIVE,
+            DisclosureClassification.UNKNOWN,
+        ):
+            result = evaluate_egress(
+                policy(fields={"topic": policy_classification}),
+                request("topic"),
+                public_context(topic="Explicitly public value"),
             )
             self.assertFalse(result.allowed)
             self.assertIsNone(result.payload)

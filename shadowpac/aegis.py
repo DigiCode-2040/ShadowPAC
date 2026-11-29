@@ -1,9 +1,10 @@
 from dataclasses import dataclass
 from enum import Enum
+import json
 import re
 import unicodedata
 from types import MappingProxyType
-from typing import Any, Mapping, Optional, Tuple
+from typing import Any, Mapping, Optional, Tuple, Union
 
 
 class DisclosureClassification(str, Enum):
@@ -59,6 +60,21 @@ def _classification(value: Any) -> DisclosureClassification:
     raise ValueError("classification is unsupported.")
 
 
+@dataclass(frozen=True)
+class ClassifiedDisclosureValue:
+    value: str
+    classification: DisclosureClassification = DisclosureClassification.UNKNOWN
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.value, str):
+            raise ValueError("classified value must be text.")
+        object.__setattr__(
+            self,
+            "classification",
+            _classification(self.classification),
+        )
+
+
 def _unique_names(values: Any, field_name: str) -> Tuple[str, ...]:
     if isinstance(values, (str, bytes, bytearray)) or not isinstance(
         values,
@@ -107,9 +123,12 @@ class OutboundRequest:
 
 @dataclass(frozen=True, init=False)
 class TrustedDisclosureContext:
-    values: Mapping[str, str]
+    values: Mapping[str, ClassifiedDisclosureValue]
 
-    def __init__(self, values: Mapping[str, str]) -> None:
+    def __init__(
+        self,
+        values: Mapping[str, Union[str, ClassifiedDisclosureValue]],
+    ) -> None:
         if not isinstance(values, Mapping):
             raise ValueError("trusted values must be a mapping.")
         normalized = {}
@@ -119,8 +138,12 @@ class TrustedDisclosureContext:
                 raise ValueError(
                     "trusted values contain duplicate normalized field names."
                 )
-            if not isinstance(value, str):
-                raise ValueError("trusted field values must be text.")
+            if isinstance(value, str):
+                value = ClassifiedDisclosureValue(value)
+            if not isinstance(value, ClassifiedDisclosureValue):
+                raise ValueError(
+                    "trusted values must be classified disclosure values."
+                )
             normalized[name] = value
         object.__setattr__(self, "values", MappingProxyType(normalized))
 
@@ -324,6 +347,17 @@ def _inspect_content(
     )
 
 
+def _canonical_payload_bytes(payload: Mapping[str, str]) -> bytes:
+    serialized = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+    return serialized.encode("utf-8")
+
+
 def evaluate_egress(
     policy: TrustedLocalEgressPolicy,
     request: OutboundRequest,
@@ -346,7 +380,6 @@ def evaluate_egress(
 
     approved = {}
     approved_names = []
-    payload_size = 0
     for field_name in request.selected_fields:
         classification = fields.get(field_name)
         if classification != DisclosureClassification.PUBLIC:
@@ -355,13 +388,12 @@ def evaluate_egress(
         if field_name not in context.values:
             reasons.append("trusted_value_missing")
             continue
-        value = context.values[field_name]
+        classified_value = context.values[field_name]
+        if classified_value.classification != DisclosureClassification.PUBLIC:
+            reasons.append("trusted_value_not_public")
+            continue
+        value = classified_value.value
         try:
-            encoded = value.encode("utf-8")
-            payload_size += len(field_name.encode("utf-8")) + len(encoded)
-            if payload_size > policy.max_payload_bytes:
-                reasons.append("payload_too_large")
-                continue
             if not _inspect_content(value, policy.prohibited_identifiers):
                 reasons.append("content_inspection_rejected")
                 continue
@@ -373,6 +405,26 @@ def evaluate_egress(
 
     if not request.selected_fields:
         reasons.append("no_fields_selected")
+
+    if approved:
+        try:
+            aggregate = "".join(approved[name] for name in sorted(approved))
+            if not _inspect_content(
+                aggregate,
+                policy.prohibited_identifiers,
+            ):
+                reasons.append("content_inspection_rejected")
+        except Exception:
+            reasons.append("content_inspection_failed")
+
+    if not reasons:
+        try:
+            serialized_payload = _canonical_payload_bytes(approved)
+        except Exception:
+            reasons.append("payload_serialization_failed")
+        else:
+            if len(serialized_payload) > policy.max_payload_bytes:
+                reasons.append("payload_too_large")
 
     reasons = tuple(sorted(set(reasons)))
     allowed = not reasons
