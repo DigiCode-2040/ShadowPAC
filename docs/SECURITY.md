@@ -30,6 +30,14 @@ The Archive does not provide tamper-evident audit logging. Store database files,
 
 The SP-003B persistence boundary stores synthetic Objective, DelegatedTicket, and Evidence records only. Persisted evidence is not verified merely because it is stored, and stored tickets do not grant worker, network, disclosure, or execution authority.
 
+## Archive upgrade and backup guidance
+
+Before upgrading an Archive, close all `Archive` connections. Stop any other process that may write to the database. Account for SQLite database, journal, WAL, and shared-memory sidecars: journal/WAL state is part of a live database's consistency state and must not be copied as though it were an independent file.
+
+For an active SQLite database, prefer SQLite's supported backup mechanism to create a consistent backup. For a fully quiescent database with no active connections, a verified filesystem copy may also be used, but verify it before proceeding. Store backups outside the source repository, verify that the backup opens and records the expected schema version and existing records, and retain the backup until upgrade verification is complete.
+
+Archive backups are not automatically encrypted. Protect them with the same trusted-host and filesystem controls used for the source database and account for the same synthetic-data-only boundary. Backups do not add authentication, tamper evidence, or execution authority. ShadowPAC has no automated backup subsystem; upgrade operations remain explicit and no ordinary initialization performs an automatic schema migration.
+
 ## Trust boundaries and threats
 
 | Boundary / input | Threats to consider |

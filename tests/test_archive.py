@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from datetime import date, datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 
 from shadowpac.archive import Archive, SCHEMA_VERSION
@@ -18,6 +19,12 @@ from shadowpac.delegation import (
     TaskType,
 )
 from shadowpac.objectives import Objective
+from shadowpac.records import (
+    CostEstimate,
+    DecisionRecord,
+    OutcomeRecord,
+    ProposalRecord,
+)
 
 
 UTC = timezone.utc
@@ -447,7 +454,7 @@ class ArchiveTests(unittest.TestCase):
         self.assertIsNotNone(archive.get_objective("after-recovery"))
         archive.close()
 
-    def test_new_database_initializes_schema_version_two(self):
+    def test_new_database_initializes_schema_version_three_legacy_name(self):
         archive = Archive(":memory:")
         connection = archive._require_connection()
         version = connection.execute(
@@ -459,7 +466,7 @@ class ArchiveTests(unittest.TestCase):
                 "SELECT name FROM sqlite_master WHERE type = 'table'"
             ).fetchall()
         }
-        self.assertEqual(int(version), 2)
+        self.assertEqual(int(version), 3)
         self.assertIn("delegated_tickets", tables)
         self.assertIn("evidence", tables)
         archive.close()
@@ -500,6 +507,7 @@ class ArchiveTests(unittest.TestCase):
             connection.close()
 
             Archive.upgrade_to_v2(path)
+            Archive.upgrade_to_v3(path)
             reopened = Archive(path)
             self.assertIsNotNone(reopened.get_objective("preserved"))
             reopened.close()
@@ -890,3 +898,211 @@ class ArchiveTests(unittest.TestCase):
 
             with self.assertRaisesRegex(RuntimeError, "missing the required foreign key"):
                 Archive(path)
+
+    def test_new_database_initializes_schema_version_three(self):
+        archive = Archive(":memory:")
+        connection = archive._require_connection()
+        version = connection.execute(
+            "SELECT value FROM archive_metadata WHERE key = ?",
+            ("schema_version",),
+        ).fetchone()[0]
+        tables = {
+            row[0] for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            ).fetchall()
+        }
+        self.assertEqual(version, "3")
+        self.assertTrue({
+            "proposals",
+            "decisions",
+            "outcomes",
+            "proposal_evidence",
+            "outcome_evidence",
+        }.issubset(tables))
+        archive.close()
+
+    def test_explicit_v2_to_v3_upgrade_preserves_existing_records(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "archive.sqlite3"
+            archive = Archive(path)
+            archive.close()
+
+            connection = sqlite3.connect(str(path))
+            connection.execute(
+                "UPDATE archive_metadata SET value = '2' "
+                "WHERE key = 'schema_version'"
+            )
+            connection.execute("DROP TABLE proposal_evidence")
+            connection.execute("DROP TABLE outcome_evidence")
+            connection.execute("DROP TABLE outcomes")
+            connection.execute("DROP TABLE decisions")
+            connection.execute("DROP TABLE proposals")
+            connection.commit()
+            connection.close()
+
+            Archive.upgrade_to_v3(path)
+            reopened = Archive(path)
+            self.assertEqual(
+                reopened._require_connection().execute(
+                    "SELECT value FROM archive_metadata WHERE key = 'schema_version'"
+                ).fetchone()[0],
+                "3",
+            )
+            reopened.close()
+
+    def test_proposal_decision_outcome_persistence(self):
+        archive = Archive(":memory:")
+        archive.insert_objective(objective("objective-001"))
+        ticket = DelegatedTicket(
+            ticket_id="ticket-001",
+            objective_id="objective-001",
+            requested_by="Vanguard",
+            task_type="VALIDATION",
+            instruction="Synthetic validation.",
+            constraints=(),
+            expected_output="Synthetic evidence.",
+            created_at=datetime(2026, 11, 27, tzinfo=UTC),
+        )
+        archive.insert_delegated_ticket(ticket)
+        evidence = Evidence(
+            evidence_id="evidence-b",
+            ticket_id="ticket-001",
+            summary="Synthetic finding.",
+            provenance=SourceProvenance(
+                source_type=SourceType.SYNTHETIC,
+                source_ref="synthetic://fixture",
+                title="Synthetic fixture",
+            ),
+            evidence_level=EvidenceLevel.SYNTHETIC,
+            limitations=("Synthetic only.",),
+        )
+        archive.insert_evidence(evidence)
+
+        proposal = ProposalRecord(
+            proposal_id="proposal-001",
+            objective_id="objective-001",
+            title="Synthetic proposal",
+            summary="Preserve the proposal.",
+            proposed_action="Isolated future evaluation.",
+            rationale="Synthetic rationale.",
+            evidence_ids=("evidence-b", "evidence-b"),
+            risks=("Maintenance.",),
+            limitations=("No live execution.",),
+            created_at=datetime(2026, 11, 27, 16, tzinfo=UTC),
+            estimated_cost=CostEstimate(
+                amount=Decimal("12.50"),
+                currency="USD",
+                basis="Synthetic estimate",
+            ),
+            estimated_effort="Two hours.",
+            target_date=date(2026, 12, 1),
+        )
+        archive.insert_proposal(proposal)
+        restored_proposal = archive.get_proposal("proposal-001")
+        self.assertEqual(restored_proposal, proposal)
+        self.assertEqual(
+            [item.proposal_id for item in archive.list_proposals("objective-001")],
+            ["proposal-001"],
+        )
+
+        first = DecisionRecord(
+            decision_id="decision-b",
+            proposal_id="proposal-001",
+            disposition="APPROVED",
+            decided_by="human-sovereign",
+            decided_at=datetime(2026, 11, 27, 17, tzinfo=UTC),
+            notes="Recorded only.",
+        )
+        second = DecisionRecord(
+            decision_id="decision-a",
+            proposal_id="proposal-001",
+            disposition="SAVED",
+            decided_by="human-sovereign",
+            decided_at=datetime(2026, 11, 27, 17, tzinfo=UTC),
+        )
+        archive.insert_decision(first)
+        archive.insert_decision(second)
+        self.assertEqual(
+            [item.decision_id for item in archive.list_decisions("proposal-001")],
+            ["decision-a", "decision-b"],
+        )
+
+        outcome = OutcomeRecord(
+            outcome_id="outcome-001",
+            objective_id="objective-001",
+            summary="Synthetic outcome.",
+            observed_at=datetime(2026, 11, 28, tzinfo=UTC),
+            outcome_status="SUCCESS",
+            lessons=("Record lessons.",),
+            limitations=("Synthetic only.",),
+            proposal_id="proposal-001",
+            evidence_ids=("evidence-b",),
+            actual_cost=CostEstimate(
+                amount=Decimal("0"),
+                currency="USD",
+                basis="Synthetic actual",
+            ),
+        )
+        archive.insert_outcome(outcome)
+        self.assertEqual(archive.get_outcome("outcome-001"), outcome)
+        archive.close()
+
+    def test_missing_and_cross_objective_v3_references_are_rejected(self):
+        archive = Archive(":memory:")
+        archive.insert_objective(objective("objective-a"))
+        archive.insert_objective(objective("objective-b"))
+        ticket = DelegatedTicket(
+            ticket_id="ticket-a",
+            objective_id="objective-a",
+            requested_by="Vanguard",
+            task_type="RESEARCH",
+            instruction="Synthetic research.",
+            constraints=(),
+            expected_output="Synthetic evidence.",
+            created_at=datetime(2026, 11, 27, tzinfo=UTC),
+        )
+        archive.insert_delegated_ticket(ticket)
+        evidence = Evidence(
+            evidence_id="evidence-a",
+            ticket_id="ticket-a",
+            summary="Synthetic finding.",
+            provenance=SourceProvenance(
+                source_type=SourceType.SYNTHETIC,
+                source_ref="synthetic://fixture",
+                title="Synthetic fixture",
+            ),
+            evidence_level=EvidenceLevel.SYNTHETIC,
+            limitations=("Synthetic only.",),
+        )
+        archive.insert_evidence(evidence)
+
+        missing = ProposalRecord(
+            proposal_id="proposal-missing",
+            objective_id="objective-b",
+            title="Missing evidence",
+            summary="Synthetic.",
+            proposed_action="No execution.",
+            rationale="Synthetic.",
+            evidence_ids=("missing",),
+            risks=(),
+            limitations=("Synthetic.",),
+            created_at=datetime(2026, 11, 27, tzinfo=UTC),
+        )
+        with self.assertRaisesRegex(ValueError, "does not exist"):
+            archive.insert_proposal(missing)
+
+        cross_objective = ProposalRecord(
+            proposal_id="proposal-cross",
+            objective_id="objective-b",
+            title="Cross-objective evidence",
+            summary="Synthetic.",
+            proposed_action="No execution.",
+            rationale="Synthetic.",
+            evidence_ids=("evidence-a",),
+            risks=(),
+            limitations=("Synthetic.",),
+            created_at=datetime(2026, 11, 27, tzinfo=UTC),
+        )
+        with self.assertRaisesRegex(ValueError, "different Objective"):
+            archive.insert_proposal(cross_objective)
+        archive.close()

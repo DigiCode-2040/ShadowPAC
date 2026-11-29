@@ -25,8 +25,8 @@ The following work-package sequence implements the 2026-11-27 approved architect
 | SP-002C | Proposals, decisions, and outcomes. | Accepted |
 | SP-003 | Persistent Archive. | In progress |
 | SP-003A | SQLite foundation and Objective storage. | Accepted |
-| SP-003B | Delegated ticket, evidence, and provenance persistence. | Implemented, pending independent review |
-| SP-003C | Proposal, decision, and outcome persistence. | Planned |
+| SP-003B | Delegated ticket, evidence, and provenance persistence. | Accepted |
+| SP-003C | Proposal, decision, and outcome persistence. | Implemented, pending independent review |
 | SP-003D | Archive integrity, history, recovery, and lifecycle validation. | Planned |
 | SP-004 | Aegis policy enforcement. | Planned |
 | SP-005 | Provider adapter interface. | Planned |

@@ -5,9 +5,14 @@ from typing import List, Optional, Union
 
 from .objectives import Objective
 from .delegation import DelegatedTicket, Evidence, SourceProvenance
+from .records import (
+    DecisionRecord,
+    OutcomeRecord,
+    ProposalRecord,
+)
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 SQLITE_INTEGER_MIN = -(2 ** 63)
 SQLITE_INTEGER_MAX = 2 ** 63 - 1
 
@@ -48,6 +53,54 @@ _EVIDENCE_COLUMNS = {
     "provenance_json": ("TEXT", False, True),
     "evidence_level": ("TEXT", False, True),
     "limitations_json": ("TEXT", False, True),
+}
+
+_PROPOSAL_COLUMNS = {
+    "proposal_id": ("TEXT", True, True),
+    "objective_id": ("TEXT", False, True),
+    "title": ("TEXT", False, True),
+    "summary": ("TEXT", False, True),
+    "proposed_action": ("TEXT", False, True),
+    "rationale": ("TEXT", False, True),
+    "risks_json": ("TEXT", False, True),
+    "limitations_json": ("TEXT", False, True),
+    "created_at": ("TEXT", False, True),
+    "estimated_cost_json": ("TEXT", False, False),
+    "estimated_effort": ("TEXT", False, False),
+    "target_date": ("TEXT", False, False),
+}
+
+_DECISION_COLUMNS = {
+    "decision_id": ("TEXT", True, True),
+    "proposal_id": ("TEXT", False, True),
+    "disposition": ("TEXT", False, True),
+    "decided_by": ("TEXT", False, True),
+    "decided_at": ("TEXT", False, True),
+    "notes": ("TEXT", False, False),
+}
+
+_OUTCOME_COLUMNS = {
+    "outcome_id": ("TEXT", True, True),
+    "objective_id": ("TEXT", False, True),
+    "summary": ("TEXT", False, True),
+    "observed_at": ("TEXT", False, True),
+    "outcome_status": ("TEXT", False, True),
+    "lessons_json": ("TEXT", False, True),
+    "limitations_json": ("TEXT", False, True),
+    "proposal_id": ("TEXT", False, False),
+    "actual_cost_json": ("TEXT", False, False),
+}
+
+_PROPOSAL_EVIDENCE_COLUMNS = {
+    "proposal_id": ("TEXT", True, True),
+    "evidence_id": ("TEXT", False, True),
+    "position": ("INTEGER", True, True),
+}
+
+_OUTCOME_EVIDENCE_COLUMNS = {
+    "outcome_id": ("TEXT", True, True),
+    "evidence_id": ("TEXT", False, True),
+    "position": ("INTEGER", True, True),
 }
 
 
@@ -119,23 +172,59 @@ def _validate_foreign_key(
     rows = connection.execute(
         f"PRAGMA foreign_key_list({table_name})"
     ).fetchall()
+    matching = []
     for row in rows:
         if (
             row[2] == referenced_table
             and row[3] == from_column
             and row[4] == to_column
         ):
+            matching.append(row)
+            if str(row[5]).upper() not in ("NO ACTION", "RESTRICT"):
+                raise RuntimeError(
+                    f"Archive table {table_name} has an unsupported "
+                    f"ON DELETE action for {from_column}."
+                )
             if str(row[6]).upper() not in ("NO ACTION", "RESTRICT"):
                 raise RuntimeError(
                     f"Archive table {table_name} has an unsupported "
-                    f"foreign-key action for {from_column}."
+                    f"ON UPDATE action for {from_column}."
                 )
-            return
-    raise RuntimeError(
-        f"Archive table {table_name} is missing the required "
-        f"foreign key {from_column} -> "
-        f"{referenced_table}.{to_column}."
-    )
+    if not matching:
+        raise RuntimeError(
+            f"Archive table {table_name} is missing the required "
+            f"foreign key {from_column} -> "
+            f"{referenced_table}.{to_column}."
+        )
+
+
+def _validate_foreign_keys(
+    connection: sqlite3.Connection,
+    table_name: str,
+    expected: set,
+) -> None:
+    rows = connection.execute(
+        f"PRAGMA foreign_key_list({table_name})"
+    ).fetchall()
+    actual = {
+        (row[3], row[2], row[4], str(row[5]).upper(), str(row[6]).upper())
+        for row in rows
+    }
+    normalized_expected = set(expected)
+    if actual != normalized_expected:
+        raise RuntimeError(
+            f"Archive table {table_name} has missing or unexpected "
+            "foreign-key relationships."
+        )
+    for row in rows:
+        if (
+            str(row[5]).upper() not in ("NO ACTION", "RESTRICT")
+            or str(row[6]).upper() not in ("NO ACTION", "RESTRICT")
+        ):
+            raise RuntimeError(
+                f"Archive table {table_name} has an unsupported "
+                "foreign-key action."
+            )
 
 
 class Archive:
@@ -209,7 +298,7 @@ class Archive:
                 connection.execute(
                     "UPDATE archive_metadata "
                     "SET value = ? WHERE key = ?",
-                    (str(SCHEMA_VERSION), "schema_version"),
+                    ("2", "schema_version"),
                 )
                 cls._validate_version_two_schema(connection)
                 connection.commit()
@@ -223,6 +312,7 @@ class Archive:
     def _create_version_two_schema(
         connection: sqlite3.Connection,
     ) -> None:
+        # Version-1 databases use this function only through explicit upgrade.
         connection.execute(
             "CREATE TABLE archive_metadata ("
             "key TEXT NOT NULL PRIMARY KEY,"
@@ -247,7 +337,39 @@ class Archive:
         connection.execute(
             "INSERT INTO archive_metadata (key, value) "
             "VALUES (?, ?)",
-            ("schema_version", str(SCHEMA_VERSION)),
+            ("schema_version", "2"),
+        )
+
+    @staticmethod
+    def _create_version_three_schema(
+        connection: sqlite3.Connection,
+    ) -> None:
+        connection.execute(
+            "CREATE TABLE archive_metadata ("
+            "key TEXT NOT NULL PRIMARY KEY,"
+            "value TEXT NOT NULL"
+            ")"
+        )
+        connection.execute(
+            "CREATE TABLE objectives ("
+            "objective_id TEXT NOT NULL PRIMARY KEY,"
+            "title TEXT NOT NULL,"
+            "description TEXT NOT NULL,"
+            "work_type TEXT NOT NULL,"
+            "status TEXT NOT NULL,"
+            "constraints_json TEXT NOT NULL,"
+            "success_criteria_json TEXT NOT NULL,"
+            "created_at TEXT NOT NULL,"
+            "target_date TEXT,"
+            "review_interval_days INTEGER"
+            ")"
+        )
+        Archive._create_version_two_tables(connection)
+        Archive._create_version_three_tables(connection)
+        connection.execute(
+            "INSERT INTO archive_metadata (key, value) "
+            "VALUES (?, ?)",
+            ("schema_version", "3"),
         )
 
     @staticmethod
@@ -319,6 +441,229 @@ class Archive:
             "delegated_tickets",
             "ticket_id",
         )
+        _validate_foreign_keys(
+            connection,
+            "delegated_tickets",
+            {
+                ("objective_id", "objectives", "objective_id", "NO ACTION", "NO ACTION"),
+            },
+        )
+        _validate_foreign_keys(
+            connection,
+            "evidence",
+            {
+                ("ticket_id", "delegated_tickets", "ticket_id", "NO ACTION", "NO ACTION"),
+            },
+        )
+
+    @classmethod
+    def upgrade_to_v3(cls, database_path: Union[str, Path]) -> None:
+        """Explicitly upgrade a validated version-2 Archive database."""
+        if not isinstance(database_path, (str, Path)):
+            raise ValueError("database_path must be a string or Path.")
+        if isinstance(database_path, str):
+            if not database_path or database_path == ":memory:":
+                raise ValueError("upgrade_to_v3 requires a file database path.")
+            path = Path(database_path).expanduser()
+        else:
+            path = database_path.expanduser()
+        if not path.is_absolute():
+            path = path.resolve()
+        if not path.exists():
+            raise RuntimeError("Archive database file does not exist.")
+        if not path.is_file():
+            raise RuntimeError("Archive database path is not a file.")
+
+        connection = sqlite3.connect(str(path))
+        connection.execute("PRAGMA foreign_keys = ON")
+        try:
+            cls._validate_upgrade_metadata(connection, 2)
+            cls._validate_version_two_schema(connection)
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                cls._create_version_three_tables(connection)
+                connection.execute(
+                    "UPDATE archive_metadata "
+                    "SET value = ? WHERE key = ?",
+                    ("3", "schema_version"),
+                )
+                cls._validate_version_three_schema(connection)
+                connection.commit()
+            except BaseException:
+                connection.rollback()
+                raise
+        finally:
+            connection.close()
+
+    @staticmethod
+    def _validate_upgrade_metadata(
+        connection: sqlite3.Connection,
+        required_version: int,
+    ) -> None:
+        tables = {
+            row[0] for row in connection.execute(
+                "SELECT name FROM sqlite_master "
+                "WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+            ).fetchall()
+        }
+        if "archive_metadata" not in tables:
+            raise RuntimeError(
+                "Existing database has no recognizable Archive schema."
+            )
+        _validate_table_schema(
+            connection,
+            "archive_metadata",
+            _METADATA_COLUMNS,
+        )
+        if "objectives" not in tables:
+            raise RuntimeError(
+                "Archive metadata exists but the objectives schema is missing."
+            )
+        row = connection.execute(
+            "SELECT value FROM archive_metadata WHERE key = ?",
+            ("schema_version",),
+        ).fetchone()
+        if row is None:
+            raise RuntimeError("Archive schema version is missing.")
+        try:
+            stored_version = int(row[0])
+        except (TypeError, ValueError) as error:
+            raise RuntimeError("Archive schema version is invalid.") from error
+        if stored_version != required_version:
+            raise RuntimeError(
+                f"Explicit Archive upgrade requires schema version "
+                f"{required_version} (found {stored_version})."
+            )
+
+    @staticmethod
+    def _create_version_three_tables(
+        connection: sqlite3.Connection,
+    ) -> None:
+        connection.execute(
+            "CREATE TABLE proposals ("
+            "proposal_id TEXT NOT NULL PRIMARY KEY,"
+            "objective_id TEXT NOT NULL,"
+            "title TEXT NOT NULL,"
+            "summary TEXT NOT NULL,"
+            "proposed_action TEXT NOT NULL,"
+            "rationale TEXT NOT NULL,"
+            "risks_json TEXT NOT NULL,"
+            "limitations_json TEXT NOT NULL,"
+            "created_at TEXT NOT NULL,"
+            "estimated_cost_json TEXT,"
+            "estimated_effort TEXT,"
+            "target_date TEXT,"
+            "FOREIGN KEY (objective_id) "
+            "REFERENCES objectives(objective_id)"
+            ")"
+        )
+        connection.execute(
+            "CREATE TABLE decisions ("
+            "decision_id TEXT NOT NULL PRIMARY KEY,"
+            "proposal_id TEXT NOT NULL,"
+            "disposition TEXT NOT NULL,"
+            "decided_by TEXT NOT NULL,"
+            "decided_at TEXT NOT NULL,"
+            "notes TEXT,"
+            "FOREIGN KEY (proposal_id) "
+            "REFERENCES proposals(proposal_id)"
+            ")"
+        )
+        connection.execute(
+            "CREATE TABLE outcomes ("
+            "outcome_id TEXT NOT NULL PRIMARY KEY,"
+            "objective_id TEXT NOT NULL,"
+            "summary TEXT NOT NULL,"
+            "observed_at TEXT NOT NULL,"
+            "outcome_status TEXT NOT NULL,"
+            "lessons_json TEXT NOT NULL,"
+            "limitations_json TEXT NOT NULL,"
+            "proposal_id TEXT,"
+            "actual_cost_json TEXT,"
+            "FOREIGN KEY (objective_id) "
+            "REFERENCES objectives(objective_id),"
+            "FOREIGN KEY (proposal_id) "
+            "REFERENCES proposals(proposal_id)"
+            ")"
+        )
+        connection.execute(
+            "CREATE TABLE proposal_evidence ("
+            "proposal_id TEXT NOT NULL,"
+            "evidence_id TEXT NOT NULL,"
+            "position INTEGER NOT NULL,"
+            "PRIMARY KEY (proposal_id, position),"
+            "FOREIGN KEY (proposal_id) "
+            "REFERENCES proposals(proposal_id),"
+            "FOREIGN KEY (evidence_id) "
+            "REFERENCES evidence(evidence_id)"
+            ")"
+        )
+        connection.execute(
+            "CREATE TABLE outcome_evidence ("
+            "outcome_id TEXT NOT NULL,"
+            "evidence_id TEXT NOT NULL,"
+            "position INTEGER NOT NULL,"
+            "PRIMARY KEY (outcome_id, position),"
+            "FOREIGN KEY (outcome_id) "
+            "REFERENCES outcomes(outcome_id),"
+            "FOREIGN KEY (evidence_id) "
+            "REFERENCES evidence(evidence_id)"
+            ")"
+        )
+
+    @staticmethod
+    def _validate_version_three_schema(
+        connection: sqlite3.Connection,
+    ) -> None:
+        cls = Archive
+        cls._validate_version_two_schema(connection)
+        _validate_table_schema(connection, "proposals", _PROPOSAL_COLUMNS)
+        _validate_table_schema(connection, "decisions", _DECISION_COLUMNS)
+        _validate_table_schema(connection, "outcomes", _OUTCOME_COLUMNS)
+        _validate_table_schema(
+            connection,
+            "proposal_evidence",
+            _PROPOSAL_EVIDENCE_COLUMNS,
+        )
+        _validate_table_schema(
+            connection,
+            "outcome_evidence",
+            _OUTCOME_EVIDENCE_COLUMNS,
+        )
+        _validate_foreign_keys(
+            connection,
+            "proposals",
+            {("objective_id", "objectives", "objective_id", "NO ACTION", "NO ACTION")},
+        )
+        _validate_foreign_keys(
+            connection,
+            "decisions",
+            {("proposal_id", "proposals", "proposal_id", "NO ACTION", "NO ACTION")},
+        )
+        _validate_foreign_keys(
+            connection,
+            "outcomes",
+            {
+                ("objective_id", "objectives", "objective_id", "NO ACTION", "NO ACTION"),
+                ("proposal_id", "proposals", "proposal_id", "NO ACTION", "NO ACTION"),
+            },
+        )
+        _validate_foreign_keys(
+            connection,
+            "proposal_evidence",
+            {
+                ("proposal_id", "proposals", "proposal_id", "NO ACTION", "NO ACTION"),
+                ("evidence_id", "evidence", "evidence_id", "NO ACTION", "NO ACTION"),
+            },
+        )
+        _validate_foreign_keys(
+            connection,
+            "outcome_evidence",
+            {
+                ("outcome_id", "outcomes", "outcome_id", "NO ACTION", "NO ACTION"),
+                ("evidence_id", "evidence", "evidence_id", "NO ACTION", "NO ACTION"),
+            },
+        )
 
     def __init__(self, database_path: Union[str, Path]) -> None:
         if not isinstance(database_path, (str, Path)):
@@ -377,7 +722,7 @@ class Archive:
                 )
             connection.execute("BEGIN")
             try:
-                self._create_version_two_schema(connection)
+                self._create_version_three_schema(connection)
                 connection.commit()
             except sqlite3.Error:
                 connection.rollback()
@@ -421,6 +766,11 @@ class Archive:
                 "Archive schema version 1 requires an explicit upgrade "
                 "via Archive.upgrade_to_v2(path)."
             )
+        if stored_version == 2:
+            raise RuntimeError(
+                "Archive schema version 2 requires an explicit upgrade "
+                "via Archive.upgrade_to_v3(path)."
+            )
         if stored_version != SCHEMA_VERSION:
             raise RuntimeError(
                 "Unsupported Archive schema version "
@@ -451,6 +801,18 @@ class Archive:
             "delegated_tickets",
             "ticket_id",
         )
+        _validate_foreign_keys(
+            connection,
+            "delegated_tickets",
+            {("objective_id", "objectives", "objective_id", "NO ACTION", "NO ACTION")},
+        )
+        _validate_foreign_keys(
+            connection,
+            "evidence",
+            {("ticket_id", "delegated_tickets", "ticket_id", "NO ACTION", "NO ACTION")},
+        )
+        if stored_version == SCHEMA_VERSION:
+            self._validate_version_three_schema(connection)
 
     def _require_connection(self) -> sqlite3.Connection:
         if self._connection is None:
@@ -849,4 +1211,491 @@ class Archive:
         except (TypeError, ValueError) as error:
             raise RuntimeError(
                 "Archive contains malformed persisted Evidence data."
+            ) from error
+
+    def insert_proposal(self, proposal: ProposalRecord) -> None:
+        if not isinstance(proposal, ProposalRecord):
+            raise ValueError("proposal must be a ProposalRecord.")
+        connection = self._require_connection()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            existing = connection.execute(
+                "SELECT 1 FROM proposals WHERE proposal_id = ?",
+                (proposal.proposal_id,),
+            ).fetchone()
+            if existing is not None:
+                raise ValueError(
+                    f"Proposal identifier already exists: {proposal.proposal_id}"
+                )
+            parent = connection.execute(
+                "SELECT 1 FROM objectives WHERE objective_id = ?",
+                (proposal.objective_id,),
+            ).fetchone()
+            if parent is None:
+                raise ValueError(
+                    f"Parent Objective does not exist: {proposal.objective_id}"
+                )
+            for evidence_id in proposal.evidence_ids:
+                evidence = connection.execute(
+                    "SELECT e.evidence_id FROM evidence AS e "
+                    "JOIN delegated_tickets AS t "
+                    "ON t.ticket_id = e.ticket_id "
+                    "WHERE e.evidence_id = ? AND t.objective_id = ?",
+                    (evidence_id, proposal.objective_id),
+                ).fetchone()
+                if evidence is None:
+                    exists = connection.execute(
+                        "SELECT 1 FROM evidence WHERE evidence_id = ?",
+                        (evidence_id,),
+                    ).fetchone()
+                    if exists is None:
+                        raise ValueError(
+                            f"Referenced Evidence does not exist: {evidence_id}"
+                        )
+                    raise ValueError(
+                        "Referenced Evidence belongs to a different Objective: "
+                        f"{evidence_id}"
+                    )
+            self._insert_proposal_row(connection, proposal)
+            for position, evidence_id in enumerate(proposal.evidence_ids):
+                connection.execute(
+                    "INSERT INTO proposal_evidence "
+                    "(proposal_id, evidence_id, position) "
+                    "VALUES (?, ?, ?)",
+                    (proposal.proposal_id, evidence_id, position),
+                )
+            connection.commit()
+        except (sqlite3.Error, ValueError, RuntimeError, TypeError):
+            connection.rollback()
+            raise
+        except BaseException:
+            connection.rollback()
+            raise
+
+    @staticmethod
+    def _insert_proposal_row(
+        connection: sqlite3.Connection,
+        proposal: ProposalRecord,
+    ) -> None:
+        connection.execute(
+            "INSERT INTO proposals ("
+            "proposal_id, objective_id, title, summary, proposed_action, "
+            "rationale, risks_json, limitations_json, created_at, "
+            "estimated_cost_json, estimated_effort, target_date"
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                proposal.proposal_id,
+                proposal.objective_id,
+                proposal.title,
+                proposal.summary,
+                proposal.proposed_action,
+                proposal.rationale,
+                json.dumps(list(proposal.risks), ensure_ascii=True),
+                json.dumps(list(proposal.limitations), ensure_ascii=True),
+                proposal.created_at.isoformat(),
+                (
+                    json.dumps(
+                        proposal.estimated_cost.to_dict(),
+                        ensure_ascii=True,
+                    )
+                    if proposal.estimated_cost is not None
+                    else None
+                ),
+                proposal.estimated_effort,
+                (
+                    proposal.target_date.isoformat()
+                    if proposal.target_date is not None
+                    else None
+                ),
+            ),
+        )
+
+    def get_proposal(self, proposal_id: str) -> Optional[ProposalRecord]:
+        if not isinstance(proposal_id, str) or not proposal_id.strip():
+            raise ValueError("proposal_id must be a nonempty string.")
+        row = self._require_connection().execute(
+            "SELECT proposal_id, objective_id, title, summary, "
+            "proposed_action, rationale, risks_json, limitations_json, "
+            "created_at, estimated_cost_json, estimated_effort, target_date "
+            "FROM proposals WHERE proposal_id = ?",
+            (proposal_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        evidence_rows = self._require_connection().execute(
+            "SELECT evidence_id FROM proposal_evidence "
+            "WHERE proposal_id = ? ORDER BY position ASC",
+            (proposal_id,),
+        ).fetchall()
+        return self._proposal_from_row(
+            row,
+            [evidence_row[0] for evidence_row in evidence_rows],
+        )
+
+    def list_proposals(self, objective_id: str) -> List[ProposalRecord]:
+        if not isinstance(objective_id, str) or not objective_id.strip():
+            raise ValueError("objective_id must be a nonempty string.")
+        rows = self._require_connection().execute(
+            "SELECT proposal_id, objective_id, title, summary, "
+            "proposed_action, rationale, risks_json, limitations_json, "
+            "created_at, estimated_cost_json, estimated_effort, target_date "
+            "FROM proposals WHERE objective_id = ? "
+            "ORDER BY created_at ASC, proposal_id ASC",
+            (objective_id,),
+        ).fetchall()
+        proposals = []
+        for row in rows:
+            evidence_rows = self._require_connection().execute(
+                "SELECT evidence_id FROM proposal_evidence "
+                "WHERE proposal_id = ? ORDER BY position ASC",
+                (row[0],),
+            ).fetchall()
+            proposals.append(
+                self._proposal_from_row(
+                    row,
+                    [evidence_row[0] for evidence_row in evidence_rows],
+                )
+            )
+        return proposals
+
+    @staticmethod
+    def _proposal_from_row(
+        row: sqlite3.Row,
+        evidence_ids: List[str],
+    ) -> ProposalRecord:
+        (
+            proposal_id,
+            objective_id,
+            title,
+            summary,
+            proposed_action,
+            rationale,
+            risks_json,
+            limitations_json,
+            created_at,
+            estimated_cost_json,
+            estimated_effort,
+            target_date,
+        ) = row
+        try:
+            risks = json.loads(risks_json)
+            limitations = json.loads(limitations_json)
+            estimated_cost = (
+                json.loads(estimated_cost_json)
+                if estimated_cost_json is not None
+                else None
+            )
+        except (json.JSONDecodeError, TypeError) as error:
+            raise RuntimeError(
+                "Archive contains malformed persisted Proposal JSON."
+            ) from error
+        if not isinstance(risks, list) or not isinstance(limitations, list):
+            raise RuntimeError(
+                "Archive contains malformed persisted Proposal collections."
+            )
+        try:
+            return ProposalRecord.from_dict({
+                "proposal_id": proposal_id,
+                "objective_id": objective_id,
+                "title": title,
+                "summary": summary,
+                "proposed_action": proposed_action,
+                "rationale": rationale,
+                "evidence_ids": evidence_ids,
+                "risks": risks,
+                "limitations": limitations,
+                "created_at": created_at,
+                "estimated_cost": estimated_cost,
+                "estimated_effort": estimated_effort,
+                "target_date": target_date,
+            })
+        except (TypeError, ValueError) as error:
+            raise RuntimeError(
+                "Archive contains malformed persisted Proposal data."
+            ) from error
+
+    def insert_decision(self, decision: DecisionRecord) -> None:
+        if not isinstance(decision, DecisionRecord):
+            raise ValueError("decision must be a DecisionRecord.")
+        connection = self._require_connection()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            existing = connection.execute(
+                "SELECT 1 FROM decisions WHERE decision_id = ?",
+                (decision.decision_id,),
+            ).fetchone()
+            if existing is not None:
+                raise ValueError(
+                    f"Decision identifier already exists: {decision.decision_id}"
+                )
+            parent = connection.execute(
+                "SELECT 1 FROM proposals WHERE proposal_id = ?",
+                (decision.proposal_id,),
+            ).fetchone()
+            if parent is None:
+                raise ValueError(
+                    f"Parent ProposalRecord does not exist: "
+                    f"{decision.proposal_id}"
+                )
+            connection.execute(
+                "INSERT INTO decisions ("
+                "decision_id, proposal_id, disposition, decided_by, "
+                "decided_at, notes"
+                ") VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    decision.decision_id,
+                    decision.proposal_id,
+                    decision.disposition.value,
+                    decision.decided_by,
+                    decision.decided_at.isoformat(),
+                    decision.notes,
+                ),
+            )
+            connection.commit()
+        except (sqlite3.Error, ValueError, RuntimeError, TypeError):
+            connection.rollback()
+            raise
+        except BaseException:
+            connection.rollback()
+            raise
+
+    def get_decision(self, decision_id: str) -> Optional[DecisionRecord]:
+        if not isinstance(decision_id, str) or not decision_id.strip():
+            raise ValueError("decision_id must be a nonempty string.")
+        row = self._require_connection().execute(
+            "SELECT decision_id, proposal_id, disposition, decided_by, "
+            "decided_at, notes FROM decisions WHERE decision_id = ?",
+            (decision_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        return self._decision_from_row(row)
+
+    def list_decisions(self, proposal_id: str) -> List[DecisionRecord]:
+        if not isinstance(proposal_id, str) or not proposal_id.strip():
+            raise ValueError("proposal_id must be a nonempty string.")
+        rows = self._require_connection().execute(
+            "SELECT decision_id, proposal_id, disposition, decided_by, "
+            "decided_at, notes FROM decisions "
+            "WHERE proposal_id = ? "
+            "ORDER BY decided_at ASC, decision_id ASC",
+            (proposal_id,),
+        ).fetchall()
+        return [self._decision_from_row(row) for row in rows]
+
+    @staticmethod
+    def _decision_from_row(row: sqlite3.Row) -> DecisionRecord:
+        decision_id, proposal_id, disposition, decided_by, decided_at, notes = row
+        try:
+            return DecisionRecord.from_dict({
+                "decision_id": decision_id,
+                "proposal_id": proposal_id,
+                "disposition": disposition,
+                "decided_by": decided_by,
+                "decided_at": decided_at,
+                "notes": notes,
+            })
+        except (TypeError, ValueError) as error:
+            raise RuntimeError(
+                "Archive contains malformed persisted DecisionRecord data."
+            ) from error
+
+    def insert_outcome(self, outcome: OutcomeRecord) -> None:
+        if not isinstance(outcome, OutcomeRecord):
+            raise ValueError("outcome must be an OutcomeRecord.")
+        connection = self._require_connection()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            existing = connection.execute(
+                "SELECT 1 FROM outcomes WHERE outcome_id = ?",
+                (outcome.outcome_id,),
+            ).fetchone()
+            if existing is not None:
+                raise ValueError(
+                    f"Outcome identifier already exists: {outcome.outcome_id}"
+                )
+            parent = connection.execute(
+                "SELECT 1 FROM objectives WHERE objective_id = ?",
+                (outcome.objective_id,),
+            ).fetchone()
+            if parent is None:
+                raise ValueError(
+                    f"Parent Objective does not exist: {outcome.objective_id}"
+                )
+            if outcome.proposal_id is not None:
+                proposal = connection.execute(
+                    "SELECT objective_id FROM proposals WHERE proposal_id = ?",
+                    (outcome.proposal_id,),
+                ).fetchone()
+                if proposal is None:
+                    raise ValueError(
+                        f"Referenced ProposalRecord does not exist: "
+                        f"{outcome.proposal_id}"
+                    )
+                if proposal[0] != outcome.objective_id:
+                    raise ValueError(
+                        "Referenced ProposalRecord belongs to a different Objective: "
+                        f"{outcome.proposal_id}"
+                    )
+            for evidence_id in outcome.evidence_ids:
+                evidence = connection.execute(
+                    "SELECT e.evidence_id FROM evidence AS e "
+                    "JOIN delegated_tickets AS t "
+                    "ON t.ticket_id = e.ticket_id "
+                    "WHERE e.evidence_id = ? AND t.objective_id = ?",
+                    (evidence_id, outcome.objective_id),
+                ).fetchone()
+                if evidence is None:
+                    exists = connection.execute(
+                        "SELECT 1 FROM evidence WHERE evidence_id = ?",
+                        (evidence_id,),
+                    ).fetchone()
+                    if exists is None:
+                        raise ValueError(
+                            f"Referenced Evidence does not exist: {evidence_id}"
+                        )
+                    raise ValueError(
+                        "Referenced Evidence belongs to a different Objective: "
+                        f"{evidence_id}"
+                    )
+            self._insert_outcome_row(connection, outcome)
+            for position, evidence_id in enumerate(outcome.evidence_ids):
+                connection.execute(
+                    "INSERT INTO outcome_evidence "
+                    "(outcome_id, evidence_id, position) "
+                    "VALUES (?, ?, ?)",
+                    (outcome.outcome_id, evidence_id, position),
+                )
+            connection.commit()
+        except (sqlite3.Error, ValueError, RuntimeError, TypeError):
+            connection.rollback()
+            raise
+        except BaseException:
+            connection.rollback()
+            raise
+
+    @staticmethod
+    def _insert_outcome_row(
+        connection: sqlite3.Connection,
+        outcome: OutcomeRecord,
+    ) -> None:
+        connection.execute(
+            "INSERT INTO outcomes ("
+            "outcome_id, objective_id, summary, observed_at, "
+            "outcome_status, lessons_json, limitations_json, "
+            "proposal_id, actual_cost_json"
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                outcome.outcome_id,
+                outcome.objective_id,
+                outcome.summary,
+                outcome.observed_at.isoformat(),
+                outcome.outcome_status.value,
+                json.dumps(list(outcome.lessons), ensure_ascii=True),
+                json.dumps(list(outcome.limitations), ensure_ascii=True),
+                outcome.proposal_id,
+                (
+                    json.dumps(outcome.actual_cost.to_dict(), ensure_ascii=True)
+                    if outcome.actual_cost is not None
+                    else None
+                ),
+            ),
+        )
+
+    def get_outcome(self, outcome_id: str) -> Optional[OutcomeRecord]:
+        if not isinstance(outcome_id, str) or not outcome_id.strip():
+            raise ValueError("outcome_id must be a nonempty string.")
+        row = self._require_connection().execute(
+            "SELECT outcome_id, objective_id, summary, observed_at, "
+            "outcome_status, lessons_json, limitations_json, "
+            "proposal_id, actual_cost_json "
+            "FROM outcomes WHERE outcome_id = ?",
+            (outcome_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        evidence_rows = self._require_connection().execute(
+            "SELECT evidence_id FROM outcome_evidence "
+            "WHERE outcome_id = ? ORDER BY position ASC",
+            (outcome_id,),
+        ).fetchall()
+        return self._outcome_from_row(
+            row,
+            [evidence_row[0] for evidence_row in evidence_rows],
+        )
+
+    def list_outcomes(self, objective_id: str) -> List[OutcomeRecord]:
+        if not isinstance(objective_id, str) or not objective_id.strip():
+            raise ValueError("objective_id must be a nonempty string.")
+        rows = self._require_connection().execute(
+            "SELECT outcome_id, objective_id, summary, observed_at, "
+            "outcome_status, lessons_json, limitations_json, "
+            "proposal_id, actual_cost_json "
+            "FROM outcomes WHERE objective_id = ? "
+            "ORDER BY observed_at ASC, outcome_id ASC",
+            (objective_id,),
+        ).fetchall()
+        outcomes = []
+        for row in rows:
+            evidence_rows = self._require_connection().execute(
+                "SELECT evidence_id FROM outcome_evidence "
+                "WHERE outcome_id = ? ORDER BY position ASC",
+                (row[0],),
+            ).fetchall()
+            outcomes.append(
+                self._outcome_from_row(
+                    row,
+                    [evidence_row[0] for evidence_row in evidence_rows],
+                )
+            )
+        return outcomes
+
+    @staticmethod
+    def _outcome_from_row(
+        row: sqlite3.Row,
+        evidence_ids: List[str],
+    ) -> OutcomeRecord:
+        (
+            outcome_id,
+            objective_id,
+            summary,
+            observed_at,
+            outcome_status,
+            lessons_json,
+            limitations_json,
+            proposal_id,
+            actual_cost_json,
+        ) = row
+        try:
+            lessons = json.loads(lessons_json)
+            limitations = json.loads(limitations_json)
+            actual_cost = (
+                json.loads(actual_cost_json)
+                if actual_cost_json is not None
+                else None
+            )
+        except (json.JSONDecodeError, TypeError) as error:
+            raise RuntimeError(
+                "Archive contains malformed persisted Outcome JSON."
+            ) from error
+        if not isinstance(lessons, list) or not isinstance(limitations, list):
+            raise RuntimeError(
+                "Archive contains malformed persisted Outcome collections."
+            )
+        try:
+            return OutcomeRecord.from_dict({
+                "outcome_id": outcome_id,
+                "objective_id": objective_id,
+                "summary": summary,
+                "observed_at": observed_at,
+                "outcome_status": outcome_status,
+                "lessons": lessons,
+                "limitations": limitations,
+                "proposal_id": proposal_id,
+                "evidence_ids": evidence_ids,
+                "actual_cost": actual_cost,
+            })
+        except (TypeError, ValueError) as error:
+            raise RuntimeError(
+                "Archive contains malformed persisted OutcomeRecord data."
             ) from error
