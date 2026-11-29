@@ -25,7 +25,7 @@ Run tests with:
 python -m unittest discover -s tests -v
 ```
 
-The CLI does not perform research, use an AI model, access the network, filter private information, or execute tools. Its synthetic output is a workflow demonstration—not evidence or a recommendation. The offline library also contains the Archive, Aegis, synthetic advisory provider broker, and in-memory resource gate; see SECURITY.md and STATUS.md for their boundaries. No live provider is configured.
+The CLI does not perform research, use an AI model, access the network, filter private information, or execute tools. Its synthetic output is a workflow demonstration—not evidence or a recommendation. The offline library also contains the Archive, Aegis, synthetic advisory provider broker, and in-memory resource gate; see SECURITY.md and STATUS.md for their boundaries. No live provider is configured. SP-007B1 adds an inert Grok CLI request plan and synthetic fixture replay; it cannot launch external processes.
 
 ## Documentation
 
@@ -38,5 +38,7 @@ The CLI does not perform research, use an AI model, access the network, filter p
 | [Security](docs/SECURITY.md) | Threat model and security requirements |
 | [Upstream components](docs/UPSTREAM.md) | Candidate evaluation and provenance |
 | [Status](docs/STATUS.md) | Implemented behavior and verification |
+| [SP-007A provider evaluation](docs/SP007A_PROVIDER_EVALUATION.md) | Installed CLI capability evidence and live-readiness gates |
+| [SP-007B1 review](docs/REVIEW_SP007B1.md) | Offline fixture adapter scope and independent QA |
 
 Use the master reference for project context and the focused documents for current decisions, security, roadmap, upstream evaluation, and implementation status. Proposals are not approved requirements unless recorded in [DECISIONS.md](docs/DECISIONS.md).

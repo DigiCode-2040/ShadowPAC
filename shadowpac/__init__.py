@@ -38,6 +38,9 @@ from .providers import (
     ProviderMetadata, ProviderResponse, ProviderResult, ProviderUsage,
 )
 
+from .cli_transport import CliLimits, FixtureCliTransport, FixtureExecution
+from .grok import GrokFixtureAdapter
+
 __all__ = [
     "Objective",
     "ObjectiveStatus",
@@ -77,4 +80,8 @@ __all__ = [
     "ProviderResponse",
     "ProviderResult",
     "ProviderUsage",
+    "CliLimits",
+    "FixtureCliTransport",
+    "FixtureExecution",
+    "GrokFixtureAdapter",
 ]

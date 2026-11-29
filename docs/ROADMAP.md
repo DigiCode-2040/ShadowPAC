@@ -31,9 +31,16 @@ The following work-package sequence implements the 2026-11-27 approved architect
 | SP-004 | Aegis egress policy and inspection. | Accepted (offline scope) |
 | SP-004A | Deterministic Aegis egress policy and payload builder. | Accepted |
 | SP-004B | Supplemental content inspection and disclosure metadata. | Accepted |
-| SP-005 | Provider adapter interface. | Implemented, pending independent review |
-| SP-006 | Comptroller resource controls. | Implemented, pending independent review |
-| SP-007 | First live model integration. | Planned |
+| SP-005 | Provider adapter interface. | Accepted (offline scope) |
+| SP-006 | Comptroller resource controls. | Accepted (offline scope) |
+| SP-007 | First live model integration. | Offline implementation in progress |
+| SP-007A | Provider research, local entitlement and isolation checks. | Research and CLI capability checks complete; live readiness pending |
+| SP-007B | Grok Build candidate adapter and bounded CLI transport. | Partial; B1 implemented pending independent QA, B2 planned |
+| SP-007B1 | Inert invocation plans, fixture transport and normalized synthetic responses. | Implemented; independent QA pending |
+| SP-007B2 | Real local synthetic-process harness, bounded capture, process-tree termination and Windows isolation verification; no live providers. | Planned |
+| SP-007C | Copilot fallback adapter and governed routing. | Proposed |
+| SP-007D | Codex strategic adapter. | Proposed |
+| SP-007E | Separately authorized synthetic live validation and comparative measurements. | Proposed |
 | SP-008 | Project lifecycle engine. | Planned |
 | SP-009 | Royal Seal approval engine. | Planned |
 | SP-010 | Local command center. | Planned |

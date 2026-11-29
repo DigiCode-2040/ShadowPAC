@@ -31,6 +31,10 @@ These are baseline statements, not evidence that corresponding application contr
 | ADR-P07 | 2026-11-27 | Allocate intelligence adaptively. | Approved architecture principle only. Prefer deterministic code when sufficient, then local or inexpensive models; reserve advanced reasoning and independent Council review for complexity, risk, or expected value that justify it. |
 | ADR-P08 | 2026-11-27 | Use attention-aware project and initiative monitoring. | Approved architecture principle only. Periodically reassess projects and initiatives, present consolidated recommendations, and escalate material changes rather than repeatedly notifying the user about unchanged findings. Monitoring is not implemented. |
 
+## Approved operating preferences — SP-007A (2026-11-29)
+
+The owner confirmed the following preferences in the SP-007A conversation: native Windows; ChatGPT Plus for strategic reasoning, architecture, advice and independent QA; GrokBot for operational work; Copilot Free as operational fallback; zero additional AI spending; automatic fallback only when policy, privacy and resource checks pass. These are routing and spending preferences under ADR-P07, not authorization for live execution, disclosure, purchases or unrestricted filesystem access. Provider CLI choices remain provisional until account eligibility and security controls are verified. D-006 remains the runtime boundary until separately authorized live validation.
+
 ## Proposed, not yet decided
 
 The project reference identifies the following as proposals or provisional choices. Do not treat them as binding until the human explicitly approves them and they are recorded here:
