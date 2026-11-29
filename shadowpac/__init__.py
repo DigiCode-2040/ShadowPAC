@@ -20,6 +20,15 @@ from .records import (
     ProposalRecord,
 )
 from .archive import Archive, SCHEMA_VERSION
+from .aegis import (
+    Aegis,
+    DisclosureClassification,
+    EvaluationResult,
+    OutboundRequest,
+    TrustedLocalEgressPolicy,
+    build_outbound_payload,
+    evaluate_egress,
+)
 
 __all__ = [
     "Objective",
@@ -39,4 +48,11 @@ __all__ = [
     "OutcomeStatus",
     "Archive",
     "SCHEMA_VERSION",
+    "Aegis",
+    "DisclosureClassification",
+    "EvaluationResult",
+    "OutboundRequest",
+    "TrustedLocalEgressPolicy",
+    "build_outbound_payload",
+    "evaluate_egress",
 ]

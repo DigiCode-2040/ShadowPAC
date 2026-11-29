@@ -12,6 +12,14 @@ The current CLI uses only built-in synthetic fixtures. It has no network, model,
 
 This is not a private-data filtering or encrypted-storage system. The CLI cannot determine whether a topic contains sensitive information. Choose a destination with appropriate local access controls. No broader egress, isolation, authentication, or tamper-evident audit guarantee is implemented.
 
+## SP-004A deterministic egress boundary
+
+The implemented Aegis evaluator is an offline, default-deny policy check. It permits only destinations, task types, and explicitly PUBLIC fields configured in a trusted local policy. It constructs a new payload containing only approved scalar fields and performs no network transmission.
+
+Request-supplied classification labels, external content, Council role names, and recorded decisions do not grant policy permission. Unknown, malformed, PRIVATE, SENSITIVE, nested, missing, or unexpected fields are denied. Denial results contain generic reasons and no private payload.
+
+This boundary does not inspect or sanitize content in general, provide disclosure accountability, authenticate a caller, isolate processes or the operating system, or constitute a complete network security boundary. It does not authorize disclosure, spending, execution, or financial transactions.
+
 ## Assets to protect
 
 - Private user context, including identity, finance, career, health, and family information.

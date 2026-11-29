@@ -23,12 +23,13 @@ The following work-package sequence implements the 2026-11-27 approved architect
 | SP-002A | Core objective model. | Accepted |
 | SP-002B | Delegated tickets, evidence, and provenance. | Accepted |
 | SP-002C | Proposals, decisions, and outcomes. | Accepted |
-| SP-003 | Persistent Archive. | Implemented, pending final independent review |
+| SP-003 | Persistent Archive. | Accepted |
 | SP-003A | SQLite foundation and Objective storage. | Accepted |
 | SP-003B | Delegated ticket, evidence, and provenance persistence. | Accepted |
-| SP-003C | Proposal, decision, and outcome persistence. | Implemented, pending final independent review |
-| SP-003D | Archive integrity, history, recovery, and lifecycle validation. | Implemented, pending final independent review |
-| SP-004 | Aegis policy enforcement. | Planned |
+| SP-003C | Proposal, decision, and outcome persistence. | Accepted |
+| SP-003D | Archive integrity, history, recovery, and lifecycle validation. | Accepted |
+| SP-004A | Deterministic Aegis egress policy and payload builder. | Implemented, pending independent review |
+| SP-004B | Egress content inspection and disclosure accountability. | Planned |
 | SP-005 | Provider adapter interface. | Planned |
 | SP-006 | Comptroller resource controls. | Planned |
 | SP-007 | First live model integration. | Planned |
@@ -46,6 +47,12 @@ The following work-package sequence implements the 2026-11-27 approved architect
 4. **Controlled execution.** Add a restricted permission broker, exact-action approvals, audit, scheduling, and tested rollback only after the security requirements and threat model are validated.
 5. **Adaptive personal intelligence.** Consider persistent objectives, outcome tracking, and proactive opportunities based on demonstrated benefit and acceptable resource cost.
 6. **Optional voice.** Consider local speech recognition, synthesis, and wake-word support after the core is useful and privacy/security behavior is tested.
+
+## Residual findings backlog
+
+- F-006: Broader private-data filtering and disclosure accountability remain out of scope until SP-004B.
+- Residual F-025: Independent review may identify remaining archive regression gaps not covered by the current local suite.
+- F-030: OS-level isolation and a complete network security boundary remain deferred to future controlled-execution work.
 
 ## Acceptance and prioritization
 
