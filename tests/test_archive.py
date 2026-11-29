@@ -544,9 +544,14 @@ class ArchiveTests(unittest.TestCase):
                 "SELECT 1 FROM sqlite_master "
                 "WHERE type = 'table' AND name = 'evidence'"
             ).fetchone()
-            verification.close()
+            delegated_table = verification.execute(
+                "SELECT 1 FROM sqlite_master "
+                "WHERE type = 'table' AND name = 'delegated_tickets'"
+            ).fetchone()
             self.assertEqual(version, "1")
             self.assertIsNone(evidence_table)
+            self.assertIsNone(delegated_table)
+            verification.close()
 
     def test_ticket_insertion_retrieval_and_objective_listing(self):
         archive = Archive(":memory:")
@@ -899,6 +904,108 @@ class ArchiveTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "missing the required foreign key"):
                 Archive(path)
 
+    def test_reversed_composite_primary_key_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "archive.sqlite3"
+            archive = Archive(path)
+            archive.close()
+            connection = sqlite3.connect(str(path))
+            connection.execute("ALTER TABLE proposal_evidence RENAME TO proposal_evidence_old")
+            connection.execute(
+                "CREATE TABLE proposal_evidence ("
+                "proposal_id TEXT NOT NULL,"
+                "evidence_id TEXT NOT NULL,"
+                "position INTEGER NOT NULL,"
+                "PRIMARY KEY (position, proposal_id),"
+                "FOREIGN KEY (proposal_id) REFERENCES proposals(proposal_id),"
+                "FOREIGN KEY (evidence_id) REFERENCES evidence(evidence_id))"
+            )
+            connection.commit()
+            connection.close()
+            with self.assertRaisesRegex(
+                RuntimeError,
+                "composite primary-key",
+            ):
+                Archive(path)
+
+    def test_duplicate_and_unexpected_foreign_keys_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "archive.sqlite3"
+            archive = Archive(path)
+            archive.close()
+            connection = sqlite3.connect(str(path))
+            connection.execute("ALTER TABLE evidence RENAME TO evidence_old")
+            connection.execute(
+                "CREATE TABLE evidence ("
+                "evidence_id TEXT NOT NULL PRIMARY KEY,"
+                "ticket_id TEXT NOT NULL,"
+                "summary TEXT NOT NULL,"
+                "provenance_json TEXT NOT NULL,"
+                "evidence_level TEXT NOT NULL,"
+                "limitations_json TEXT NOT NULL,"
+                "FOREIGN KEY (ticket_id) REFERENCES delegated_tickets(ticket_id),"
+                "FOREIGN KEY (ticket_id) REFERENCES delegated_tickets(ticket_id))"
+            )
+            connection.commit()
+            connection.close()
+            with self.assertRaisesRegex(
+                RuntimeError,
+                "duplicate foreign-key",
+            ):
+                Archive(path)
+
+    def test_unexpected_foreign_key_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "archive.sqlite3"
+            archive = Archive(path)
+            archive.close()
+            connection = sqlite3.connect(str(path))
+            connection.execute("ALTER TABLE archive_metadata RENAME TO archive_metadata_old")
+            connection.execute(
+                "CREATE TABLE archive_metadata ("
+                "key TEXT NOT NULL PRIMARY KEY,"
+                "value TEXT NOT NULL,"
+                "FOREIGN KEY (value) REFERENCES objectives(objective_id))"
+            )
+            connection.execute(
+                "INSERT INTO archive_metadata (key, value) "
+                "VALUES ('schema_version', '3')"
+            )
+            connection.commit()
+            connection.close()
+            with self.assertRaisesRegex(
+                RuntimeError,
+                "unexpected foreign-key",
+            ):
+                Archive(path)
+
+    def test_unsupported_foreign_key_action_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "archive.sqlite3"
+            archive = Archive(path)
+            archive.close()
+            connection = sqlite3.connect(str(path))
+            connection.execute("ALTER TABLE evidence RENAME TO evidence_old")
+            connection.execute(
+                "CREATE TABLE evidence ("
+                "evidence_id TEXT NOT NULL PRIMARY KEY,"
+                "ticket_id TEXT NOT NULL,"
+                "summary TEXT NOT NULL,"
+                "provenance_json TEXT NOT NULL,"
+                "evidence_level TEXT NOT NULL,"
+                "limitations_json TEXT NOT NULL,"
+                "FOREIGN KEY (ticket_id) "
+                "REFERENCES delegated_tickets(ticket_id) "
+                "ON UPDATE CASCADE ON DELETE CASCADE)"
+            )
+            connection.commit()
+            connection.close()
+            with self.assertRaisesRegex(
+                RuntimeError,
+                "unsupported.*action|unsupported foreign-key",
+            ):
+                Archive(path)
+
     def test_healthy_v3_integrity_inspection(self):
         archive = Archive(":memory:")
         archive.insert_objective(objective("objective-integrity"))
@@ -907,6 +1014,33 @@ class ArchiveTests(unittest.TestCase):
         self.assertTrue(result["healthy"])
         self.assertEqual(result["violations"], [])
         self.assertEqual(result["failures"], [])
+        archive.close()
+
+    def test_inspection_preserves_caller_transaction_and_changes(self):
+        archive = Archive(":memory:")
+        archive.insert_objective(objective("objective-caller"))
+        connection = archive._require_connection()
+        connection.execute("BEGIN")
+        connection.execute(
+            "UPDATE objectives SET title = 'Uncommitted title' "
+            "WHERE objective_id = 'objective-caller'"
+        )
+
+        result = archive.inspect_integrity()
+
+        self.assertEqual(result["status"], "failed")
+        self.assertTrue(connection.in_transaction)
+        title = connection.execute(
+            "SELECT title FROM objectives "
+            "WHERE objective_id = 'objective-caller'"
+        ).fetchone()[0]
+        self.assertEqual(title, "Uncommitted title")
+        connection.rollback()
+        title = connection.execute(
+            "SELECT title FROM objectives "
+            "WHERE objective_id = 'objective-caller'"
+        ).fetchone()[0]
+        self.assertEqual(title, "Objective objective-caller")
         archive.close()
 
     def test_existing_orphan_is_rejected_during_initialization(self):
@@ -1051,6 +1185,63 @@ class ArchiveTests(unittest.TestCase):
         self.assertIsNotNone(archive.get_proposal("proposal-rollback"))
         archive.close()
 
+    def test_outcome_association_failure_rolls_back_outcome(self):
+        archive = Archive(":memory:")
+        archive.insert_objective(objective("objective-outcome-rollback"))
+        ticket = DelegatedTicket(
+            ticket_id="ticket-outcome-rollback",
+            objective_id="objective-outcome-rollback",
+            requested_by="Vanguard",
+            task_type="RESEARCH",
+            instruction="Synthetic.",
+            constraints=(),
+            expected_output="Synthetic.",
+            created_at=datetime(2026, 11, 27, tzinfo=UTC),
+        )
+        archive.insert_delegated_ticket(ticket)
+        evidence = Evidence(
+            evidence_id="evidence-outcome-rollback",
+            ticket_id="ticket-outcome-rollback",
+            summary="Synthetic.",
+            provenance=SourceProvenance(
+                source_type=SourceType.SYNTHETIC,
+                source_ref="synthetic://fixture",
+                title="Synthetic fixture",
+            ),
+            evidence_level=EvidenceLevel.SYNTHETIC,
+            limitations=("Synthetic.",),
+        )
+        archive.insert_evidence(evidence)
+        outcome = OutcomeRecord(
+            outcome_id="outcome-rollback",
+            objective_id="objective-outcome-rollback",
+            summary="Synthetic.",
+            observed_at=datetime(2026, 11, 28, tzinfo=UTC),
+            outcome_status="SUCCESS",
+            lessons=("Synthetic.",),
+            limitations=("Synthetic.",),
+            evidence_ids=("evidence-outcome-rollback",),
+        )
+        connection = archive._require_connection()
+        connection.execute(
+            "CREATE TRIGGER reject_outcome_evidence "
+            "BEFORE INSERT ON outcome_evidence "
+            "BEGIN SELECT RAISE(ABORT, 'association failure'); END"
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            archive.insert_outcome(outcome)
+        self.assertIsNone(archive.get_outcome("outcome-rollback"))
+        association_count = connection.execute(
+            "SELECT COUNT(*) FROM outcome_evidence "
+            "WHERE outcome_id = 'outcome-rollback'"
+        ).fetchone()[0]
+        self.assertEqual(association_count, 0)
+
+        connection.execute("DROP TRIGGER reject_outcome_evidence")
+        archive.insert_outcome(outcome)
+        self.assertIsNotNone(archive.get_outcome("outcome-rollback"))
+        archive.close()
+
     def test_new_database_initializes_schema_version_three(self):
         archive = Archive(":memory:")
         connection = archive._require_connection()
@@ -1077,6 +1268,31 @@ class ArchiveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "archive.sqlite3"
             archive = Archive(path)
+            archive.insert_objective(objective("objective-preserved"))
+            ticket = DelegatedTicket(
+                ticket_id="ticket-preserved",
+                objective_id="objective-preserved",
+                requested_by="Vanguard",
+                task_type="RESEARCH",
+                instruction="Synthetic.",
+                constraints=(),
+                expected_output="Synthetic.",
+                created_at=datetime(2026, 11, 27, tzinfo=UTC),
+            )
+            archive.insert_delegated_ticket(ticket)
+            evidence = Evidence(
+                evidence_id="evidence-preserved",
+                ticket_id="ticket-preserved",
+                summary="Synthetic.",
+                provenance=SourceProvenance(
+                    source_type=SourceType.SYNTHETIC,
+                    source_ref="synthetic://fixture",
+                    title="Synthetic fixture",
+                ),
+                evidence_level=EvidenceLevel.SYNTHETIC,
+                limitations=("Synthetic.",),
+            )
+            archive.insert_evidence(evidence)
             archive.close()
 
             connection = sqlite3.connect(str(path))
@@ -1099,6 +1315,85 @@ class ArchiveTests(unittest.TestCase):
                     "SELECT value FROM archive_metadata WHERE key = 'schema_version'"
                 ).fetchone()[0],
                 "3",
+            )
+            reopened._require_connection()
+            self.assertEqual(
+                reopened.get_objective("objective-preserved").objective_id,
+                "objective-preserved",
+            )
+            self.assertEqual(
+                reopened.get_delegated_ticket("ticket-preserved"),
+                ticket,
+            )
+            self.assertEqual(
+                reopened.get_evidence("evidence-preserved"),
+                evidence,
+            )
+            reopened.close()
+
+    def test_failed_v3_upgrade_rolls_back_and_later_succeeds(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "archive.sqlite3"
+            archive = Archive(path)
+            archive.insert_objective(objective("objective-v3-rollback"))
+            archive.close()
+
+            connection = sqlite3.connect(str(path))
+            connection.execute(
+                "UPDATE archive_metadata SET value = '2' "
+                "WHERE key = 'schema_version'"
+            )
+            connection.execute("DROP TABLE outcome_evidence")
+            connection.execute("DROP TABLE proposal_evidence")
+            connection.execute("DROP TABLE outcomes")
+            connection.execute("DROP TABLE decisions")
+            connection.execute("DROP TABLE proposals")
+            connection.commit()
+            connection.close()
+
+            def fail_after_proposals(connection):
+                connection.execute(
+                    "CREATE TABLE proposals "
+                    "(proposal_id TEXT NOT NULL PRIMARY KEY)"
+                )
+                raise RuntimeError("synthetic v3 upgrade failure")
+
+            with patch.object(
+                Archive,
+                "_create_version_three_tables",
+                side_effect=fail_after_proposals,
+            ):
+                with self.assertRaisesRegex(
+                    RuntimeError,
+                    "synthetic v3 upgrade failure",
+                ):
+                    Archive.upgrade_to_v3(path)
+
+            verification = sqlite3.connect(str(path))
+            version = verification.execute(
+                "SELECT value FROM archive_metadata WHERE key = 'schema_version'"
+            ).fetchone()[0]
+            objective_count = verification.execute(
+                "SELECT COUNT(*) FROM objectives "
+                "WHERE objective_id = 'objective-v3-rollback'"
+            ).fetchone()[0]
+            partial_tables = [
+                name for (name,) in verification.execute(
+                    "SELECT name FROM sqlite_master "
+                    "WHERE type = 'table' "
+                    "AND name IN ('proposals','decisions','outcomes',"
+                    "'proposal_evidence','outcome_evidence')"
+                ).fetchall()
+            ]
+            verification.close()
+            self.assertEqual(version, "2")
+            self.assertEqual(objective_count, 1)
+            self.assertEqual(partial_tables, [])
+
+            Archive.upgrade_to_v3(path)
+            reopened = Archive(path)
+            self.assertIsNotNone(
+                reopened.get_objective("objective-v3-rollback")
             )
             reopened.close()
 
@@ -1198,6 +1493,106 @@ class ArchiveTests(unittest.TestCase):
         archive.insert_outcome(outcome)
         self.assertEqual(archive.get_outcome("outcome-001"), outcome)
         archive.close()
+
+    def test_complete_lifecycle_close_reopen_and_integrity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "lifecycle.sqlite3"
+            archive = Archive(path)
+            original_objective = objective("objective-lifecycle")
+            archive.insert_objective(original_objective)
+            ticket = DelegatedTicket(
+                ticket_id="ticket-lifecycle",
+                objective_id="objective-lifecycle",
+                requested_by="Vanguard",
+                task_type="VALIDATION",
+                instruction="Synthetic lifecycle.",
+                constraints=(),
+                expected_output="Synthetic result.",
+                created_at=datetime(2026, 11, 27, tzinfo=UTC),
+            )
+            archive.insert_delegated_ticket(ticket)
+            evidence = Evidence(
+                evidence_id="evidence-lifecycle",
+                ticket_id="ticket-lifecycle",
+                summary="Synthetic finding.",
+                provenance=SourceProvenance(
+                    source_type=SourceType.SYNTHETIC,
+                    source_ref="synthetic://lifecycle",
+                    title="Synthetic lifecycle fixture",
+                ),
+                evidence_level=EvidenceLevel.SYNTHETIC,
+                limitations=("Synthetic only.",),
+            )
+            archive.insert_evidence(evidence)
+            proposal = ProposalRecord(
+                proposal_id="proposal-lifecycle",
+                objective_id="objective-lifecycle",
+                title="Lifecycle proposal",
+                summary="Synthetic proposal.",
+                proposed_action="No execution.",
+                rationale="Synthetic rationale.",
+                evidence_ids=("evidence-lifecycle", "evidence-lifecycle"),
+                risks=("Synthetic risk.",),
+                limitations=("Synthetic only.",),
+                created_at=datetime(2026, 11, 27, 15, tzinfo=UTC),
+                estimated_cost=CostEstimate(
+                    amount=Decimal("0"),
+                    currency="USD",
+                    basis="Synthetic estimate",
+                ),
+            )
+            archive.insert_proposal(proposal)
+            decision = DecisionRecord(
+                decision_id="decision-lifecycle",
+                proposal_id="proposal-lifecycle",
+                disposition="APPROVED",
+                decided_by="human-sovereign",
+                decided_at=datetime(2026, 11, 27, 16, tzinfo=UTC),
+                notes="Recorded without execution.",
+            )
+            archive.insert_decision(decision)
+            outcome = OutcomeRecord(
+                outcome_id="outcome-lifecycle",
+                objective_id="objective-lifecycle",
+                summary="Synthetic outcome.",
+                observed_at=datetime(2026, 11, 28, tzinfo=UTC),
+                outcome_status="SUCCESS",
+                lessons=("Synthetic lesson.",),
+                limitations=("Synthetic only.",),
+                proposal_id="proposal-lifecycle",
+                evidence_ids=("evidence-lifecycle", "evidence-lifecycle"),
+                actual_cost=None,
+            )
+            archive.insert_outcome(outcome)
+            archive.close()
+
+            reopened = Archive(path)
+            self.assertEqual(
+                reopened.get_objective("objective-lifecycle"),
+                original_objective,
+            )
+            self.assertEqual(
+                reopened.get_delegated_ticket("ticket-lifecycle"),
+                ticket,
+            )
+            self.assertEqual(
+                reopened.get_evidence("evidence-lifecycle"),
+                evidence,
+            )
+            self.assertEqual(
+                reopened.get_proposal("proposal-lifecycle"),
+                proposal,
+            )
+            self.assertEqual(
+                reopened.get_decision("decision-lifecycle"),
+                decision,
+            )
+            self.assertEqual(
+                reopened.get_outcome("outcome-lifecycle"),
+                outcome,
+            )
+            self.assertTrue(reopened.inspect_integrity()["healthy"])
+            reopened.close()
 
     def test_missing_and_cross_objective_v3_references_are_rejected(self):
         archive = Archive(":memory:")

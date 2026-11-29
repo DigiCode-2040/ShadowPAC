@@ -231,13 +231,32 @@ def _validate_foreign_keys(
         actual.append(
             (row[3], row[2], row[4], on_update, on_delete)
         )
-    normalized_expected = set(expected)
+    normalized_expected = {
+        (
+            item[0],
+            item[1],
+            item[2],
+            "NO ACTION" if item[3] in ("NO ACTION", "RESTRICT") else item[3],
+            "NO ACTION" if item[4] in ("NO ACTION", "RESTRICT") else item[4],
+        )
+        for item in expected
+    }
+    canonical_actual = [
+        (
+            item[0],
+            item[1],
+            item[2],
+            "NO ACTION",
+            "NO ACTION",
+        )
+        for item in actual
+    ]
     if len(actual) != len(set(actual)):
         raise RuntimeError(
             f"Archive table {table_name} contains duplicate "
             "foreign-key definitions."
         )
-    if set(actual) != normalized_expected:
+    if set(canonical_actual) != normalized_expected:
         raise RuntimeError(
             f"Archive table {table_name} has missing or unexpected "
             "foreign-key relationships."
@@ -251,6 +270,42 @@ def _foreign_key_violations(
         tuple(row)
         for row in connection.execute("PRAGMA foreign_key_check").fetchall()
     ]
+
+
+def _validate_composite_primary_key(
+    connection: sqlite3.Connection,
+    table_name: str,
+    expected_columns: tuple,
+) -> None:
+    rows = connection.execute(
+        f"PRAGMA table_info({table_name})"
+    ).fetchall()
+    actual = tuple(
+        row[1]
+        for row in sorted(
+            (row for row in rows if row[5] > 0),
+            key=lambda row: row[5],
+        )
+    )
+    if actual != expected_columns:
+        raise RuntimeError(
+            f"Archive table {table_name} has an incompatible "
+            "composite primary-key definition."
+        )
+
+
+def _validate_no_foreign_keys(
+    connection: sqlite3.Connection,
+    table_name: str,
+) -> None:
+    rows = connection.execute(
+        f"PRAGMA foreign_key_list({table_name})"
+    ).fetchall()
+    if rows:
+        raise RuntimeError(
+            f"Archive table {table_name} has unexpected "
+            "foreign-key relationships."
+        )
 
 
 class Archive:
@@ -675,6 +730,18 @@ class Archive:
             "outcome_evidence",
             _OUTCOME_EVIDENCE_COLUMNS,
         )
+        _validate_composite_primary_key(
+            connection,
+            "proposal_evidence",
+            ("proposal_id", "position"),
+        )
+        _validate_composite_primary_key(
+            connection,
+            "outcome_evidence",
+            ("outcome_id", "position"),
+        )
+        _validate_no_foreign_keys(connection, "archive_metadata")
+        _validate_no_foreign_keys(connection, "objectives")
         _validate_foreign_keys(
             connection,
             "proposals",
@@ -856,6 +923,8 @@ class Archive:
             "evidence",
             {("ticket_id", "delegated_tickets", "ticket_id", "NO ACTION", "NO ACTION")},
         )
+        _validate_no_foreign_keys(connection, "archive_metadata")
+        _validate_no_foreign_keys(connection, "objectives")
         if stored_version == SCHEMA_VERSION:
             self._validate_version_three_schema(connection)
             violations = _foreign_key_violations(connection)
@@ -1762,8 +1831,18 @@ class Archive:
         violations = result["violations"]
         failures = result["failures"]
 
+        if connection.in_transaction:
+            failures.append(
+                "Integrity inspection requires an inactive caller transaction."
+            )
+            result["status"] = "failed"
+            result["healthy"] = False
+            return result
+
+        inspection_owned_transaction = False
         try:
             connection.execute("BEGIN")
+            inspection_owned_transaction = True
             physical = [
                 str(row[0])
                 for row in connection.execute("PRAGMA integrity_check").fetchall()
@@ -1786,19 +1865,6 @@ class Archive:
                 failures.append(
                     "Schema validation failed: " + str(error).splitlines()[0]
                 )
-
-            for table_name, expected_from, to_table in (
-                ("delegated_tickets", "objective_id", "objectives"),
-                ("evidence", "ticket_id", "delegated_tickets"),
-                ("proposals", "objective_id", "objectives"),
-                ("decisions", "proposal_id", "proposals"),
-                ("outcomes", "objective_id", "objectives"),
-                ("proposal_evidence", "proposal_id", "proposals"),
-                ("proposal_evidence", "evidence_id", "evidence"),
-                ("outcome_evidence", "outcome_id", "outcomes"),
-                ("outcome_evidence", "evidence_id", "evidence"),
-            ):
-                del table_name, expected_from, to_table
             fk_violations = _foreign_key_violations(connection)
             if fk_violations:
                 violations.append("foreign_key")
@@ -1883,8 +1949,8 @@ class Archive:
                         break
 
             connection.rollback()
-        except (sqlite3.Error, RuntimeError, ValueError, TypeError) as error:
-            if connection.in_transaction:
+        except BaseException as error:
+            if connection.in_transaction and inspection_owned_transaction:
                 connection.rollback()
             failures.append(
                 "Integrity inspection failed: " + str(error).splitlines()[0]

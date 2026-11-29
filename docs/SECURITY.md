@@ -28,7 +28,7 @@ The implemented SQLite Archive is for synthetic development data only. SQLite da
 
 The Archive does not provide tamper-evident audit logging. Store database files, sidecars, backups, and private information outside the source repository. Git ignore rules reduce accidental workspace artifacts; they do not provide a security boundary. Encryption, access authentication, audit protection, and private-data retention controls remain future requirements.
 
-The SP-003B persistence boundary stores synthetic Objective, DelegatedTicket, and Evidence records only. Persisted evidence is not verified merely because it is stored, and stored tickets do not grant worker, network, disclosure, or execution authority.
+The SP-003C persistence boundary adds synthetic ProposalRecord, DecisionRecord, and OutcomeRecord storage for schema version 3. Persisted evidence and proposals are not verified merely because they are stored. Persisted decisions or outcomes do not grant worker, network, disclosure, spending, implementation, or execution authority.
 
 ## Archive upgrade and backup guidance
 
