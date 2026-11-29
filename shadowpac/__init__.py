@@ -32,6 +32,12 @@ from .aegis import (
     evaluate_egress,
 )
 
+from .comptroller import Comptroller, ProviderAllowance, ResourceBudget, ResourceSnapshot
+from .providers import (
+    MockProvider, ProviderAdapter, ProviderBroker, ProviderFailure,
+    ProviderMetadata, ProviderResponse, ProviderResult, ProviderUsage,
+)
+
 __all__ = [
     "Objective",
     "ObjectiveStatus",
@@ -59,4 +65,16 @@ __all__ = [
     "TrustedDisclosureContext",
     "TrustedLocalEgressPolicy",
     "evaluate_egress",
+    "Comptroller",
+    "ProviderAllowance",
+    "ResourceBudget",
+    "ResourceSnapshot",
+    "MockProvider",
+    "ProviderAdapter",
+    "ProviderBroker",
+    "ProviderFailure",
+    "ProviderMetadata",
+    "ProviderResponse",
+    "ProviderResult",
+    "ProviderUsage",
 ]

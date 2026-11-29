@@ -9,7 +9,7 @@ The 2026-11-27 approved architecture permits governed external advisory models a
 
 ## Run the prototype
 
-The declared target is Python 3.10 or later. Tests have been verified with Python 3.12 and 3.14; Python 3.10 and 3.11 have not yet been tested.
+The declared target is Python 3.10 or later; current development validation focuses on Python 3.12+. See STATUS.md for the tested runtimes of each delivery.
 
 From the repository root:
 
@@ -25,7 +25,7 @@ Run tests with:
 python -m unittest discover -s tests -v
 ```
 
-The prototype does not perform research, use an AI model, access the network, filter private information, or execute tools. Its synthetic output is a workflow demonstration—not evidence or a recommendation.
+The CLI does not perform research, use an AI model, access the network, filter private information, or execute tools. Its synthetic output is a workflow demonstration—not evidence or a recommendation. The offline library also contains the Archive, Aegis, synthetic advisory provider broker, and in-memory resource gate; see SECURITY.md and STATUS.md for their boundaries. No live provider is configured.
 
 ## Documentation
 

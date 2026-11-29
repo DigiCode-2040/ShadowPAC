@@ -22,7 +22,9 @@ This page describes the repository state, not the intended future architecture. 
 - SP-003C implements schema version 3 with persisted ProposalRecord, DecisionRecord, and OutcomeRecord data, ordered evidence associations, exact decimal monetary JSON, and explicit version-2-to-version-3 upgrade behavior. Proposal decisions and outcomes do not grant execution authority.
 - SP-003D implements read-only Archive integrity inspection, foreign-key orphan rejection, and transaction-safeguarded explicit upgrades. It reports physical, schema, relationship, serialized-record, and evidence-position findings without repairing records.
 - SP-003C, SP-003D, and overall SP-003 are accepted.
-- SP-004A/B implement immutable destination/task-scoped disclosure rules, separate trusted values from untrusted field selection, supplemental sensitive-content inspection, and nonpersistent disclosure decision metadata. SP-004 is conditionally accepted; SP-004B-R1 adds explicit trusted-value classifications, canonical JSON payload sizing, and aggregate identifier inspection pending independent review.
+- SP-004A/B implement immutable destination/task-scoped disclosure rules, separate trusted values from untrusted field selection, supplemental sensitive-content inspection, and nonpersistent disclosure decision metadata. SP-004B-R1 adds explicit trusted-value classifications, canonical JSON payload sizing, and aggregate identifier inspection. SP-004 is accepted within its offline scope (independent review of bdd2a3e).
+- SP-005 implements a provider-neutral advisory protocol, explicit local registry, Aegis-invoking broker, canonical approved byte routing, synthetic mock adapter, validated response/usage records and controlled failures. No live provider integration, automatic retries, fallback or execution. SP-005 awaits independent review.
+- SP-006 requires a trusted in-memory Comptroller at the broker. Explicit session budgets and per-provider allowances gate attempts, exact outbound JSON bytes, reserved response-text bytes, input/output tokens and cost; elapsed adapter handling time is monitored. Unknown or failed usage retains reservations, and reported overruns or accounting failures halt further dispatch. SP-006 awaits independent review. No persistent treasury, real billing assurance, hard timeouts, or OS isolation.
 - Resolved F-021 through F-023 with exact schema relationship checks, orphan rejection, backup guidance, and strengthened rollback coverage.
 - Resolved F-024 through F-026 with transaction-safeguarded upgrades, focused integrity regressions, and version-3 storage documentation.
 - SP-003D-R1 resolves F-027 transaction ownership, F-028 composite-key and no-foreign-key validation consistency, and F-029 removal of inspection no-op code.
@@ -33,25 +35,25 @@ This page describes the repository state, not the intended future architecture. 
 - Resolved F-011 and F-012: monetary amounts are limited to 18 integer digits, 8 fractional digits, and 64 incoming string characters; serialized amounts require plain ASCII fixed-decimal strings and reject underscores, Unicode digits, scientific notation, and malformed precision.
 - Resolved F-016: signed Decimal and serialized zero values are rejected consistently, while ordinary zero and valid nonzero values retain exact round trips.
 
-The prototype does not perform external research, model inference, comprehensive private-data filtering, arbitrary execution, or persistent audit logging.
+The prototype does not perform external research, model inference, comprehensive private-data filtering, arbitrary execution, or persistent audit logging. The broker and Comptroller are offline library APIs; the CLI remains unchanged.
 
 ## Verification
 
 | Area | Current status |
 |---|---|
-| Application setup/run instructions | `python -m shadowpac` from the repository root; standard library only. Python 3.10+ is the declared target; tested on 3.12 and 3.14, not 3.10 or 3.11. |
-| Automated tests | `python -m unittest discover -s tests -v`: 128 tests passed on Python 3.14.3 (0.89 s) and Python 3.12.6 (1.67 s), 2026-11-29. Python 3.10/3.11 are not revalidated. |
-| Security acceptance checks | Aegis SP-004B-R1 acceptance scenarios are covered by the unit suite; broader network, authentication, execution, and OS-isolation checks remain unimplemented. |
+| Application setup/run instructions | `python -m shadowpac` from the repository root; standard library only. Python 3.10+ remains the declared target; current validation targets Python 3.12+. This delivery was tested on 3.13.5 only. |
+| Automated tests | `python -m unittest discover -s tests -v`: 153 tests passed on Python 3.13.5, 2026-11-29 (implementation-author validation); baseline 128, intermediate SP-005 checkpoint 137, final 153. Prior baseline tests on 3.12.6 and 3.14.3 do not establish compatibility of this delivery. Independent SP-005/006 review pending. |
+| Security acceptance checks | Offline Aegis, mock provider routing, and session resource-limit scenarios are covered; broader network, billing, authentication, execution, OS-isolation and persistent-audit checks remain unimplemented. |
 | Upstream components | Candidate list only; none recorded as adopted or verified. |
 | Architecture and technology selections | Several choices remain proposed; see `DECISIONS.md`. |
 
 ## Outstanding work
 
-1. Verify Python 3.10 and 3.11 compatibility or revise the declared minimum based on an explicit support decision.
+1. Older Python verification is deferred by the owner; the declared minimum has not been formally changed.
 2. Define evidence-based success measures before evaluating personal benefit.
 3. Define host, authentication, storage, and provider assumptions before adding persistent or networked capabilities.
 4. Decide whether local model inference is necessary; estimate hardware and compute costs before selecting a model.
-5. Independently review and validate the egress policy before enabling any external research or inference.
+5. Independently review SP-005/006; verify live-provider transport, accounting bounds, entitlements and deployment controls before enabling external research or inference.
 6. Evaluate upstream candidates only when an approved need exists, then record verified provenance in `UPSTREAM.md`.
 
 ## Updating this page

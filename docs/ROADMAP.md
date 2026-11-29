@@ -9,7 +9,7 @@ This is a prioritized, proposed backlog based on the project reference. Prioriti
 | P0 | Establish the initial documentation set and distinguish decisions, proposals, security, upstream research, and status. | The README links to the reference, instructions, and the five focused project records. | Complete |
 | P0 | Approve a bounded v0.1 scope and record material technology and architecture decisions. | `DECISIONS.md` records the approved offline CLI scope and its limits. | Complete |
 | P1 | Implement the offline mock-first workflow with explicit save approval. | Unit tests cover validation, synthetic labeling, decline behavior, and no-overwrite saving. | Complete |
-| P1 | Verify the declared Python support range and document tested versions. | Test results cover the stated minimum version or the documented minimum is adjusted to verified evidence. | In progress |
+| P1 | Verify the declared Python support range and document tested versions. | Current testing targets Python 3.12+; older runtime verification is deferred. | Deferred |
 | P1 | Define evidence-based success measures before evaluating personal benefit. | Record a baseline and a low-cost comparison method that includes review/correction time and maintenance. | Not started |
 
 ## Proposed delivery sequence
@@ -28,11 +28,11 @@ The following work-package sequence implements the 2026-11-27 approved architect
 | SP-003B | Delegated ticket, evidence, and provenance persistence. | Accepted |
 | SP-003C | Proposal, decision, and outcome persistence. | Accepted |
 | SP-003D | Archive integrity, history, recovery, and lifecycle validation. | Accepted |
-| SP-004 | Aegis egress policy and inspection. | Conditionally accepted; R1 corrections pending independent review |
-| SP-004A | Deterministic Aegis egress policy and payload builder. | Implemented; included in conditional SP-004 acceptance |
-| SP-004B | Supplemental content inspection and disclosure metadata. | Implemented; R1 corrections pending independent review |
-| SP-005 | Provider adapter interface. | Planned |
-| SP-006 | Comptroller resource controls. | Planned |
+| SP-004 | Aegis egress policy and inspection. | Accepted (offline scope) |
+| SP-004A | Deterministic Aegis egress policy and payload builder. | Accepted |
+| SP-004B | Supplemental content inspection and disclosure metadata. | Accepted |
+| SP-005 | Provider adapter interface. | Implemented, pending independent review |
+| SP-006 | Comptroller resource controls. | Implemented, pending independent review |
 | SP-007 | First live model integration. | Planned |
 | SP-008 | Project lifecycle engine. | Planned |
 | SP-009 | Royal Seal approval engine. | Planned |
