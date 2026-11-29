@@ -21,12 +21,13 @@ from .records import (
 )
 from .archive import Archive, SCHEMA_VERSION
 from .aegis import (
-    Aegis,
     DisclosureClassification,
+    DisclosureDecision,
+    DisclosureDisposition,
     EvaluationResult,
     OutboundRequest,
+    TrustedDisclosureContext,
     TrustedLocalEgressPolicy,
-    build_outbound_payload,
     evaluate_egress,
 )
 
@@ -48,11 +49,12 @@ __all__ = [
     "OutcomeStatus",
     "Archive",
     "SCHEMA_VERSION",
-    "Aegis",
     "DisclosureClassification",
+    "DisclosureDecision",
+    "DisclosureDisposition",
     "EvaluationResult",
     "OutboundRequest",
+    "TrustedDisclosureContext",
     "TrustedLocalEgressPolicy",
-    "build_outbound_payload",
     "evaluate_egress",
 ]

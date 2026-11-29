@@ -22,11 +22,11 @@ This page describes the repository state, not the intended future architecture. 
 - SP-003C implements schema version 3 with persisted ProposalRecord, DecisionRecord, and OutcomeRecord data, ordered evidence associations, exact decimal monetary JSON, and explicit version-2-to-version-3 upgrade behavior. Proposal decisions and outcomes do not grant execution authority.
 - SP-003D implements read-only Archive integrity inspection, foreign-key orphan rejection, and transaction-safeguarded explicit upgrades. It reports physical, schema, relationship, serialized-record, and evidence-position findings without repairing records.
 - SP-003C, SP-003D, and overall SP-003 are accepted.
-- SP-004A implements immutable disclosure and egress policy contracts, default-deny destination/task/field validation, and structured approved-field payload construction without network transmission. SP-004A is implemented pending independent review.
+- SP-004A/B implement immutable destination/task-scoped disclosure rules, separate trusted values from untrusted field selection, supplemental sensitive-content pattern inspection, and nonpersistent disclosure decision metadata. Payload building is offline and default-deny; SP-004A, SP-004B, and SP-004 await independent acceptance.
 - Resolved F-021 through F-023 with exact schema relationship checks, orphan rejection, backup guidance, and strengthened rollback coverage.
 - Resolved F-024 through F-026 with transaction-safeguarded upgrades, focused integrity regressions, and version-3 storage documentation.
 - SP-003D-R1 resolves F-027 transaction ownership, F-028 composite-key and no-foreign-key validation consistency, and F-029 removal of inspection no-op code.
-- SP-004A is implemented with deterministic default-deny egress evaluation and approved-field payload construction; F-006, residual F-025, and F-030 remain in the roadmap backlog.
+- F-031 through F-034 are resolved by normalized policy conflict rejection, trusted-value separation, destination/task-scoped permissions, and a single canonical evaluator. F-006, residual F-025, and F-030 remain in the roadmap backlog.
 - The Archive is limited to synthetic development records. Database and sidecar files are not encrypted; trusted local filesystem access is required. Archive records do not authenticate identities or grant authority, and the implementation does not provide tamper-evident audit logging.
 - Resolved Objective review findings F-007 through F-009: UTC normalization overflow is converted to controlled validation errors, serialized timestamps and dates use a documented Python 3.10-compatible ISO 8601 subset, and nullable Objective fields have explicit Optional annotations.
 - Resolved F-010: timestamp deserialization now rejects timezone offset hours above 23 and offset minutes above 59 before parsing, and valid offsets are normalized to UTC.
@@ -40,7 +40,7 @@ The prototype does not perform external research, model inference, private-data 
 | Area | Current status |
 |---|---|
 | Application setup/run instructions | `python -m shadowpac` from the repository root; standard library only. Python 3.10+ is the declared target; tested on 3.12 and 3.14, not 3.10 or 3.11. |
-| Automated tests | `python -m unittest discover -s tests -v`; all 125 tests pass on Python 3.14.3. This includes existing CLI/workflow, contract, and Archive tests plus SP-004A deterministic egress policy tests. |
+| Automated tests | `python -m unittest discover -s tests -v`: 126 tests passed on Python 3.14.3 (0.76 s) and Python 3.12.6 (0.87 s), 2026-11-29. Python 3.10/3.11 are not revalidated for SP-004B. |
 | Security acceptance checks | Planned in `ShadowPAC_Project_Reference.md` and `SECURITY.md`; not executed. |
 | Upstream components | Candidate list only; none recorded as adopted or verified. |
 | Architecture and technology selections | Several choices remain proposed; see `DECISIONS.md`. |

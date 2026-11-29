@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 from enum import Enum
+import re
+import unicodedata
 from types import MappingProxyType
 from typing import Any, Mapping, Optional, Tuple
 
@@ -11,33 +13,66 @@ class DisclosureClassification(str, Enum):
     UNKNOWN = "UNKNOWN"
 
 
-def _enum_classification(value: Any) -> DisclosureClassification:
+class DisclosureDisposition(str, Enum):
+    ALLOW = "ALLOW"
+    DENY = "DENY"
+
+
+def _normalized_name(value: Any, field_name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field_name} must be nonempty text.")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise ValueError(f"{field_name} contains malformed Unicode.") from error
+    normalized = unicodedata.normalize("NFKC", value).strip().casefold()
+    if any(unicodedata.category(char) in ("Cc", "Cf", "Cs") for char in normalized):
+        raise ValueError(f"{field_name} contains disallowed control characters.")
+    if not normalized:
+        raise ValueError(f"{field_name} must be nonempty text.")
+    return normalized
+
+
+def _normalized_text(value: Any, field_name: str) -> str:
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"{field_name} must be nonempty text.")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise ValueError(f"{field_name} contains malformed Unicode.") from error
+    if any(unicodedata.category(char) in ("Cc", "Cf", "Cs") for char in value):
+        raise ValueError(f"{field_name} contains disallowed control characters.")
+    normalized = unicodedata.normalize("NFKC", value).casefold()
+    if not normalized.strip():
+        raise ValueError(f"{field_name} must be nonempty text.")
+    return normalized
+
+
+def _classification(value: Any) -> DisclosureClassification:
     if isinstance(value, DisclosureClassification):
         return value
     if isinstance(value, str):
         try:
             return DisclosureClassification(value.strip().upper())
         except ValueError:
-            return DisclosureClassification.UNKNOWN
-    return DisclosureClassification.UNKNOWN
+            pass
+    raise ValueError("classification is unsupported.")
 
 
-def _normalize_string_collection(
-    value: Any,
-    field_name: str,
-) -> Tuple[str, ...]:
-    if isinstance(value, (str, bytes, bytearray)):
-        raise ValueError(f"{field_name} must be a collection.")
-    if not isinstance(value, (list, tuple, set, frozenset)):
-        raise ValueError(f"{field_name} must be a collection.")
-
+def _unique_names(values: Any, field_name: str) -> Tuple[str, ...]:
+    if isinstance(values, (str, bytes, bytearray)) or not isinstance(
+        values,
+        (tuple, list, set, frozenset),
+    ):
+        raise ValueError(f"{field_name} must be a collection of names.")
     normalized = []
-    for item in value:
-        if not isinstance(item, str) or not item.strip():
-            raise ValueError(f"{field_name} contains an invalid value.")
-        item = item.strip()
-        if item not in normalized:
-            normalized.append(item)
+    seen = set()
+    for value in values:
+        name = _normalized_name(value, field_name)
+        if name in seen:
+            raise ValueError(f"{field_name} contains duplicate normalized names.")
+        seen.add(name)
+        normalized.append(name)
     return tuple(sorted(normalized))
 
 
@@ -45,301 +80,325 @@ def _normalize_string_collection(
 class OutboundRequest:
     destination: str
     task_type: str
-    fields: Mapping[str, Any]
-    classification: Optional[DisclosureClassification]
+    selected_fields: Tuple[str, ...]
 
     def __init__(
         self,
         destination: str,
         task_type: str,
-        fields: Any = None,
-        selected_fields: Any = None,
-        classification: Any = None,
-        **unexpected: Any,
+        selected_fields: Any,
     ) -> None:
-        if unexpected:
-            raise ValueError("OutboundRequest contains unexpected fields.")
-        if fields is None:
-            fields = selected_fields
-        if selected_fields is not None and fields is not selected_fields:
-            raise ValueError("Specify either fields or selected_fields.")
-        if fields is None:
-            fields = {}
-        if not isinstance(destination, str) or not destination.strip():
-            raise ValueError("destination must be text.")
-        if not isinstance(task_type, str) or not task_type.strip():
-            raise ValueError("task_type must be text.")
-        if not isinstance(fields, Mapping):
-            raise ValueError("fields must be a structured mapping.")
-        if any(
-            not isinstance(name, str) or not name.strip()
-            for name in fields
-        ):
-            raise ValueError("fields contains an invalid field name.")
-        for name, value in fields.items():
-            if isinstance(value, (Mapping, list, tuple, set, frozenset)):
-                raise ValueError("fields cannot contain nested structures.")
-            if not isinstance(value, (str, int, float, bool)) and value is not None:
-                raise ValueError("fields contains an unsupported value.")
-            if isinstance(value, float):
-                if value != value or value in (float("inf"), float("-inf")):
-                    raise ValueError("fields contains a malformed value.")
-
-        object.__setattr__(self, "destination", destination.strip())
-        object.__setattr__(self, "task_type", task_type.strip())
         object.__setattr__(
             self,
-            "fields",
-            MappingProxyType(dict(fields)),
+            "destination",
+            _normalized_name(destination, "destination"),
         )
-        if classification is None:
-            object.__setattr__(self, "classification", None)
-        else:
-            object.__setattr__(
-                self,
-                "classification",
-                _enum_classification(classification),
-            )
+        object.__setattr__(
+            self,
+            "task_type",
+            _normalized_name(task_type, "task_type"),
+        )
+        object.__setattr__(
+            self,
+            "selected_fields",
+            _unique_names(selected_fields, "selected_fields"),
+        )
 
-    def to_dict(self) -> dict:
-        data = {
-            "destination": self.destination,
-            "task_type": self.task_type,
-            "fields": dict(self.fields),
-        }
-        if self.classification is not None:
-            data["classification"] = self.classification.value
-        return data
+
+@dataclass(frozen=True, init=False)
+class TrustedDisclosureContext:
+    values: Mapping[str, str]
+
+    def __init__(self, values: Mapping[str, str]) -> None:
+        if not isinstance(values, Mapping):
+            raise ValueError("trusted values must be a mapping.")
+        normalized = {}
+        for field_name, value in values.items():
+            name = _normalized_name(field_name, "trusted field name")
+            if name in normalized:
+                raise ValueError(
+                    "trusted values contain duplicate normalized field names."
+                )
+            if not isinstance(value, str):
+                raise ValueError("trusted field values must be text.")
+            normalized[name] = value
+        object.__setattr__(self, "values", MappingProxyType(normalized))
 
 
 @dataclass(frozen=True, init=False)
 class TrustedLocalEgressPolicy:
-    destinations: Tuple[str, ...]
-    task_types: Tuple[str, ...]
-    allowed_fields: Mapping[str, DisclosureClassification]
+    rules: Mapping[Tuple[str, str], Mapping[str, DisclosureClassification]]
+    policy_revision: str
+    prohibited_identifiers: Tuple[str, ...]
+    max_payload_bytes: int
 
     def __init__(
         self,
-        destinations: Any = (),
-        task_types: Any = (),
-        allowed_fields: Any = None,
-        public_fields: Any = None,
-        field_classifications: Any = None,
-        fields: Any = None,
-        allowed_destinations: Any = None,
-        allowed_task_types: Any = None,
-        **unexpected: Any,
+        rules: Mapping[Tuple[str, str], Mapping[str, Any]],
+        policy_revision: str = "1",
+        prohibited_identifiers: Any = (),
+        max_payload_bytes: int = 8192,
     ) -> None:
-        if unexpected:
-            raise ValueError("TrustedLocalEgressPolicy contains unexpected fields.")
-        if allowed_destinations is not None:
-            if destinations:
-                raise ValueError(
-                    "Specify either destinations or allowed_destinations."
-                )
-            destinations = allowed_destinations
-        if allowed_task_types is not None:
-            if task_types:
-                raise ValueError(
-                    "Specify either task_types or allowed_task_types."
-                )
-            task_types = allowed_task_types
+        if not isinstance(rules, Mapping):
+            raise ValueError("rules must be a destination/task mapping.")
+        normalized_rules = {}
+        for pair, fields in rules.items():
+            if not isinstance(pair, tuple) or len(pair) != 2:
+                raise ValueError("each rule key must be a destination/task pair.")
+            destination = _normalized_name(pair[0], "destination")
+            task_type = _normalized_name(pair[1], "task_type")
+            normalized_pair = (destination, task_type)
+            if normalized_pair in normalized_rules:
+                raise ValueError("rules contain duplicate normalized combinations.")
+            if not isinstance(fields, Mapping):
+                raise ValueError("rule fields must be a mapping.")
+            normalized_fields = {}
+            for field_name, classification in fields.items():
+                name = _normalized_name(field_name, "policy field name")
+                if name in normalized_fields:
+                    raise ValueError(
+                        "rule contains duplicate normalized field names."
+                    )
+                normalized_fields[name] = _classification(classification)
+            normalized_rules[normalized_pair] = MappingProxyType(
+                normalized_fields
+            )
 
-        if allowed_fields is None:
-            allowed_fields = {}
-        if public_fields is not None:
-            if allowed_fields:
-                raise ValueError(
-                    "Specify either allowed_fields or public_fields."
-                )
-            allowed_fields = {
-                name: DisclosureClassification.PUBLIC
-                for name in _normalize_string_collection(
-                    public_fields,
-                    "public_fields",
-                )
-            }
-        if field_classifications is not None:
-            if allowed_fields:
-                raise ValueError(
-                    "Specify either allowed_fields or field_classifications."
-                )
-            allowed_fields = field_classifications
-        if fields is not None:
-            if allowed_fields:
-                raise ValueError(
-                    "Specify either allowed_fields or fields."
-                )
-            allowed_fields = fields
+        if not isinstance(policy_revision, str) or len(policy_revision) > 128:
+            raise ValueError("policy_revision must be bounded text.")
+        _normalized_name(policy_revision, "policy_revision")
+        if isinstance(max_payload_bytes, bool) or not isinstance(
+            max_payload_bytes,
+            int,
+        ) or max_payload_bytes <= 0:
+            raise ValueError("max_payload_bytes must be a positive integer.")
 
-        if not isinstance(allowed_fields, Mapping):
-            raise ValueError("allowed_fields must be a mapping.")
-
-        normalized_fields = {}
-        for name, classification in allowed_fields.items():
-            if not isinstance(name, str) or not name.strip():
-                raise ValueError("allowed_fields contains an invalid field name.")
-            normalized = _enum_classification(classification)
-            if normalized not in (
-                DisclosureClassification.PUBLIC,
-                DisclosureClassification.PRIVATE,
-                DisclosureClassification.SENSITIVE,
-                DisclosureClassification.UNKNOWN,
-            ):
-                raise ValueError("allowed_fields contains an invalid classification.")
-            normalized_fields[name.strip()] = normalized
+        identifiers = []
+        if isinstance(prohibited_identifiers, (str, bytes, bytearray)):
+            raise ValueError(
+                "prohibited_identifiers must be a collection of text."
+            )
+        try:
+            for identifier in prohibited_identifiers:
+                identifiers.append(
+                    _normalized_text(identifier, "prohibited identifier")
+                )
+        except TypeError as error:
+            raise ValueError(
+                "prohibited_identifiers must be a collection of text."
+            ) from error
 
         object.__setattr__(
             self,
-            "destinations",
-            _normalize_string_collection(destinations, "destinations"),
+            "rules",
+            MappingProxyType(normalized_rules),
+        )
+        object.__setattr__(self, "policy_revision", policy_revision.strip())
+        object.__setattr__(
+            self,
+            "prohibited_identifiers",
+            tuple(sorted(set(identifiers))),
+        )
+        object.__setattr__(self, "max_payload_bytes", max_payload_bytes)
+
+
+@dataclass(frozen=True)
+class DisclosureDecision:
+    destination: str
+    task_type: str
+    policy_revision: str
+    disposition: DisclosureDisposition
+    reason_codes: Tuple[str, ...]
+    approved_field_names: Tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "destination",
+            _normalized_name(self.destination, "destination"),
         )
         object.__setattr__(
             self,
-            "task_types",
-            _normalize_string_collection(task_types, "task_types"),
+            "task_type",
+            _normalized_name(self.task_type, "task_type"),
+        )
+        if not isinstance(self.policy_revision, str):
+            raise ValueError("policy_revision must be text.")
+        if not isinstance(self.disposition, DisclosureDisposition):
+            raise ValueError("disposition is unsupported.")
+        object.__setattr__(
+            self,
+            "reason_codes",
+            _unique_names(self.reason_codes, "reason_codes"),
         )
         object.__setattr__(
             self,
-            "allowed_fields",
-            MappingProxyType(normalized_fields),
+            "approved_field_names",
+            _unique_names(
+                self.approved_field_names,
+                "approved_field_names",
+            ),
         )
-
-    @property
-    def public_fields(self) -> Tuple[str, ...]:
-        return tuple(sorted(
-            name
-            for name, classification in self.allowed_fields.items()
-            if classification == DisclosureClassification.PUBLIC
-        ))
-
-    @property
-    def field_classifications(
-        self,
-    ) -> Mapping[str, DisclosureClassification]:
-        return self.allowed_fields
-
-    def to_dict(self) -> dict:
-        return {
-            "destinations": list(self.destinations),
-            "task_types": list(self.task_types),
-            "allowed_fields": {
-                name: classification.value
-                for name, classification in sorted(
-                    self.allowed_fields.items()
-                )
-            },
-        }
-
-    def evaluate(self, request: OutboundRequest) -> "EvaluationResult":
-        return evaluate_egress(self, request)
 
 
 @dataclass(frozen=True)
 class EvaluationResult:
-    allowed: bool
-    payload: Optional[Mapping[str, Any]]
-    reasons: Tuple[str, ...]
+    decision: DisclosureDecision
+    payload: Optional[Mapping[str, str]]
 
     def __post_init__(self) -> None:
-        if self.allowed:
+        if not isinstance(self.decision, DisclosureDecision):
+            raise ValueError("decision must be DisclosureDecision.")
+        if self.decision.disposition == DisclosureDisposition.ALLOW:
             if not isinstance(self.payload, Mapping):
-                raise ValueError("A successful evaluation requires a payload.")
+                raise ValueError("allowed result requires a payload.")
+            if any(
+                not isinstance(name, str) or not isinstance(value, str)
+                for name, value in self.payload.items()
+            ):
+                raise ValueError("payload must contain only text fields.")
+            if set(self.payload) != set(
+                self.decision.approved_field_names
+            ):
+                raise ValueError("payload fields do not match decision metadata.")
             object.__setattr__(
                 self,
                 "payload",
                 MappingProxyType(dict(self.payload)),
             )
-        else:
-            if self.payload is not None:
-                raise ValueError("A denied evaluation must not contain a payload.")
+        elif self.payload is not None:
+            raise ValueError("denied result cannot contain a payload.")
 
-        object.__setattr__(self, "reasons", tuple(dict.fromkeys(
-            reason
-            for reason in self.reasons
-            if isinstance(reason, str) and reason
-        )))
+    @property
+    def allowed(self) -> bool:
+        return self.decision.disposition == DisclosureDisposition.ALLOW
 
-    def to_dict(self) -> dict:
-        return {
-            "allowed": self.allowed,
-            "payload": (
-                dict(self.payload)
-                if self.payload is not None
-                else None
-            ),
-            "reasons": list(self.reasons),
-        }
+
+_EMAIL = re.compile(
+    r"(?<![\w.+-])[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@"
+    r"[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?"
+    r"(?:\.[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+(?![\w.-])",
+    re.IGNORECASE,
+)
+_CARD_CANDIDATE = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
+_CREDENTIAL = re.compile(
+    r"\b(?:api[_-]?key|access[_-]?token|password|secret|authorization)"
+    r"\s*[:=]\s*[A-Z0-9._~+/-]{8,}",
+    re.IGNORECASE,
+)
+_TOKEN_PREFIX = re.compile(
+    r"\b(?:sk-[A-Z0-9]{20,}|gh[pousr]_[A-Z0-9]{20,}|AKIA[A-Z0-9]{16})\b",
+    re.IGNORECASE,
+)
+
+
+def _passes_luhn(value: str) -> bool:
+    digits = [int(char) for char in value if char.isdigit()]
+    if not 13 <= len(digits) <= 19:
+        return False
+    checksum = 0
+    parity = len(digits) % 2
+    for index, digit in enumerate(digits):
+        if index % 2 == parity:
+            digit *= 2
+            if digit > 9:
+                digit -= 9
+        checksum += digit
+    return checksum % 10 == 0
+
+
+def _inspect_content(
+    text: str,
+    prohibited_identifiers: Tuple[str, ...],
+) -> bool:
+    normalized = _normalized_text(text, "outbound value")
+    if any(identifier in normalized for identifier in prohibited_identifiers):
+        return False
+    if _EMAIL.search(normalized) or _CREDENTIAL.search(normalized):
+        return False
+    if _TOKEN_PREFIX.search(normalized):
+        return False
+    return not any(
+        _passes_luhn(match.group(0))
+        for match in _CARD_CANDIDATE.finditer(normalized)
+    )
 
 
 def evaluate_egress(
-    policy: Any,
-    request: Any,
-) -> EvaluationResult:
-    if isinstance(policy, OutboundRequest) and isinstance(
-        request,
-        TrustedLocalEgressPolicy,
-    ):
-        policy, request = request, policy
-    if not isinstance(policy, TrustedLocalEgressPolicy):
-        return EvaluationResult(False, None, ("invalid_policy",))
-    if not isinstance(request, OutboundRequest):
-        return EvaluationResult(False, None, ("invalid_request",))
-
-    reasons = []
-    if (
-        request.classification is not None
-        and request.classification != DisclosureClassification.PUBLIC
-    ):
-        reasons.append("request_classification_not_public")
-    if request.destination not in policy.destinations:
-        reasons.append("destination_not_allowed")
-    if request.task_type not in policy.task_types:
-        reasons.append("task_type_not_allowed")
-
-    approved = {}
-    for name, value in request.fields.items():
-        classification = policy.allowed_fields.get(name)
-        if classification is None:
-            reasons.append("field_not_allowed")
-            continue
-        if classification != DisclosureClassification.PUBLIC:
-            reasons.append("classification_not_public")
-            continue
-        approved[name] = value
-
-    if reasons:
-        return EvaluationResult(False, None, tuple(sorted(set(reasons))))
-    if not request.fields:
-        return EvaluationResult(
-            False,
-            None,
-            ("no_approved_fields",),
-        )
-    return EvaluationResult(True, approved, ())
-
-
-class Aegis:
-    def __init__(self, policy: TrustedLocalEgressPolicy) -> None:
-        if not isinstance(policy, TrustedLocalEgressPolicy):
-            raise ValueError("policy must be TrustedLocalEgressPolicy.")
-        self._policy = policy
-
-    @property
-    def policy(self) -> TrustedLocalEgressPolicy:
-        return self._policy
-
-    def evaluate(self, request: OutboundRequest) -> EvaluationResult:
-        return evaluate_egress(self._policy, request)
-
-
-def build_outbound_payload(
     policy: TrustedLocalEgressPolicy,
     request: OutboundRequest,
+    context: Optional[TrustedDisclosureContext],
 ) -> EvaluationResult:
-    if isinstance(policy, OutboundRequest) and isinstance(
-        request,
-        TrustedLocalEgressPolicy,
-    ):
-        policy, request = request, policy
-    return evaluate_egress(policy, request)
+    if not isinstance(policy, TrustedLocalEgressPolicy):
+        raise ValueError("policy must be TrustedLocalEgressPolicy.")
+    if not isinstance(request, OutboundRequest):
+        raise ValueError("request must be OutboundRequest.")
+
+    reasons = []
+    requested_pair = (request.destination, request.task_type)
+    fields = policy.rules.get(requested_pair)
+    if fields is None:
+        reasons.append("destination_task_not_allowed")
+        fields = {}
+    if not isinstance(context, TrustedDisclosureContext):
+        reasons.append("trusted_context_missing")
+        context = TrustedDisclosureContext({})
+
+    approved = {}
+    approved_names = []
+    payload_size = 0
+    for field_name in request.selected_fields:
+        classification = fields.get(field_name)
+        if classification != DisclosureClassification.PUBLIC:
+            reasons.append("field_not_public_or_not_allowed")
+            continue
+        if field_name not in context.values:
+            reasons.append("trusted_value_missing")
+            continue
+        value = context.values[field_name]
+        try:
+            encoded = value.encode("utf-8")
+            payload_size += len(field_name.encode("utf-8")) + len(encoded)
+            if payload_size > policy.max_payload_bytes:
+                reasons.append("payload_too_large")
+                continue
+            if not _inspect_content(value, policy.prohibited_identifiers):
+                reasons.append("content_inspection_rejected")
+                continue
+        except Exception:
+            reasons.append("content_inspection_failed")
+            continue
+        approved[field_name] = value
+        approved_names.append(field_name)
+
+    if not request.selected_fields:
+        reasons.append("no_fields_selected")
+
+    reasons = tuple(sorted(set(reasons)))
+    allowed = not reasons
+    known_destinations = {destination for destination, _ in policy.rules}
+    known_tasks = {task_type for _, task_type in policy.rules}
+    decision = DisclosureDecision(
+        destination=(
+            request.destination
+            if request.destination in known_destinations
+            else "unrecognized"
+        ),
+        task_type=(
+            request.task_type
+            if request.task_type in known_tasks
+            else "unrecognized"
+        ),
+        policy_revision=policy.policy_revision,
+        disposition=(
+            DisclosureDisposition.ALLOW
+            if allowed
+            else DisclosureDisposition.DENY
+        ),
+        reason_codes=reasons,
+        approved_field_names=tuple(sorted(approved_names)) if allowed else (),
+    )
+    return EvaluationResult(
+        decision=decision,
+        payload=approved if allowed else None,
+    )

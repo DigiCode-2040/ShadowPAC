@@ -28,8 +28,9 @@ The following work-package sequence implements the 2026-11-27 approved architect
 | SP-003B | Delegated ticket, evidence, and provenance persistence. | Accepted |
 | SP-003C | Proposal, decision, and outcome persistence. | Accepted |
 | SP-003D | Archive integrity, history, recovery, and lifecycle validation. | Accepted |
-| SP-004A | Deterministic Aegis egress policy and payload builder. | Implemented, pending independent review |
-| SP-004B | Egress content inspection and disclosure accountability. | Planned |
+| SP-004 | Aegis egress policy and inspection. | Implemented, pending independent acceptance |
+| SP-004A | Deterministic Aegis egress policy and payload builder. | Implemented, pending independent acceptance |
+| SP-004B | Supplemental content inspection and disclosure metadata. | Implemented, pending independent acceptance |
 | SP-005 | Provider adapter interface. | Planned |
 | SP-006 | Comptroller resource controls. | Planned |
 | SP-007 | First live model integration. | Planned |
@@ -50,7 +51,7 @@ The following work-package sequence implements the 2026-11-27 approved architect
 
 ## Residual findings backlog
 
-- F-006: Broader private-data filtering and disclosure accountability remain out of scope until SP-004B.
+- F-006: Broader private-data filtering and disclosure accountability remain deferred; SP-004B provides only supplemental pattern checks and nonpersistent decision metadata.
 - Residual F-025: Independent review may identify remaining archive regression gaps not covered by the current local suite.
 - F-030: OS-level isolation and a complete network security boundary remain deferred to future controlled-execution work.
 
