@@ -172,29 +172,37 @@ def _validate_foreign_key(
     rows = connection.execute(
         f"PRAGMA foreign_key_list({table_name})"
     ).fetchall()
-    matching = []
-    for row in rows:
+    matching = [
+        row for row in rows
         if (
             row[2] == referenced_table
             and row[3] == from_column
             and row[4] == to_column
-        ):
-            matching.append(row)
-            if str(row[5]).upper() not in ("NO ACTION", "RESTRICT"):
-                raise RuntimeError(
-                    f"Archive table {table_name} has an unsupported "
-                    f"ON DELETE action for {from_column}."
-                )
-            if str(row[6]).upper() not in ("NO ACTION", "RESTRICT"):
-                raise RuntimeError(
-                    f"Archive table {table_name} has an unsupported "
-                    f"ON UPDATE action for {from_column}."
-                )
+        )
+    ]
     if not matching:
         raise RuntimeError(
             f"Archive table {table_name} is missing the required "
             f"foreign key {from_column} -> "
             f"{referenced_table}.{to_column}."
+        )
+    if len(matching) > 1:
+        raise RuntimeError(
+            f"Archive table {table_name} contains duplicate "
+            f"foreign-key definitions for {from_column}."
+        )
+    row = matching[0]
+    on_update = str(row[5]).upper()
+    on_delete = str(row[6]).upper()
+    if on_update not in ("NO ACTION", "RESTRICT"):
+        raise RuntimeError(
+            f"Archive table {table_name} has an unsupported "
+            f"ON UPDATE action for {from_column}."
+        )
+    if on_delete not in ("NO ACTION", "RESTRICT"):
+        raise RuntimeError(
+            f"Archive table {table_name} has an unsupported "
+            f"ON DELETE action for {from_column}."
         )
 
 
@@ -206,25 +214,43 @@ def _validate_foreign_keys(
     rows = connection.execute(
         f"PRAGMA foreign_key_list({table_name})"
     ).fetchall()
-    actual = {
-        (row[3], row[2], row[4], str(row[5]).upper(), str(row[6]).upper())
-        for row in rows
-    }
+    actual = []
+    for row in rows:
+        on_update = str(row[5]).upper()
+        on_delete = str(row[6]).upper()
+        if on_update not in ("NO ACTION", "RESTRICT"):
+            raise RuntimeError(
+                f"Archive table {table_name} has an unsupported "
+                f"ON UPDATE action for {row[3]}."
+            )
+        if on_delete not in ("NO ACTION", "RESTRICT"):
+            raise RuntimeError(
+                f"Archive table {table_name} has an unsupported "
+                f"ON DELETE action for {row[3]}."
+            )
+        actual.append(
+            (row[3], row[2], row[4], on_update, on_delete)
+        )
     normalized_expected = set(expected)
-    if actual != normalized_expected:
+    if len(actual) != len(set(actual)):
+        raise RuntimeError(
+            f"Archive table {table_name} contains duplicate "
+            "foreign-key definitions."
+        )
+    if set(actual) != normalized_expected:
         raise RuntimeError(
             f"Archive table {table_name} has missing or unexpected "
             "foreign-key relationships."
         )
-    for row in rows:
-        if (
-            str(row[5]).upper() not in ("NO ACTION", "RESTRICT")
-            or str(row[6]).upper() not in ("NO ACTION", "RESTRICT")
-        ):
-            raise RuntimeError(
-                f"Archive table {table_name} has an unsupported "
-                "foreign-key action."
-            )
+
+
+def _foreign_key_violations(
+    connection: sqlite3.Connection,
+) -> List[tuple]:
+    return [
+        tuple(row)
+        for row in connection.execute("PRAGMA foreign_key_check").fetchall()
+    ]
 
 
 class Archive:
@@ -249,51 +275,55 @@ class Archive:
         connection = sqlite3.connect(str(path))
         connection.execute("PRAGMA foreign_keys = ON")
         try:
-            tables = {
-                row[0] for row in connection.execute(
-                    "SELECT name FROM sqlite_master "
-                    "WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
-                ).fetchall()
-            }
-            if "archive_metadata" not in tables:
-                raise RuntimeError(
-                    "Existing database has no recognizable Archive schema."
-                )
-            _validate_table_schema(
-                connection,
-                "archive_metadata",
-                _METADATA_COLUMNS,
-            )
-            if "objectives" not in tables:
-                raise RuntimeError(
-                    "Archive metadata exists but the objectives schema is missing."
-                )
-            _validate_table_schema(
-                connection,
-                "objectives",
-                _OBJECTIVE_COLUMNS,
-            )
-            row = connection.execute(
-                "SELECT value FROM archive_metadata "
-                "WHERE key = ?",
-                ("schema_version",),
-            ).fetchone()
-            if row is None:
-                raise RuntimeError("Archive schema version is missing.")
-            try:
-                stored_version = int(row[0])
-            except (TypeError, ValueError) as error:
-                raise RuntimeError(
-                    "Archive schema version is invalid."
-                ) from error
-            if stored_version != 1:
-                raise RuntimeError(
-                    "Explicit Archive upgrade requires schema version 1 "
-                    f"(found {stored_version})."
-                )
-
             connection.execute("BEGIN IMMEDIATE")
             try:
+                tables = {
+                    row[0] for row in connection.execute(
+                        "SELECT name FROM sqlite_master "
+                        "WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+                    ).fetchall()
+                }
+                if "archive_metadata" not in tables:
+                    raise RuntimeError(
+                        "Existing database has no recognizable Archive schema."
+                    )
+                _validate_table_schema(
+                    connection,
+                    "archive_metadata",
+                    _METADATA_COLUMNS,
+                )
+                if "objectives" not in tables:
+                    raise RuntimeError(
+                        "Archive metadata exists but the objectives schema is missing."
+                    )
+                _validate_table_schema(
+                    connection,
+                    "objectives",
+                    _OBJECTIVE_COLUMNS,
+                )
+                row = connection.execute(
+                    "SELECT value FROM archive_metadata "
+                    "WHERE key = ?",
+                    ("schema_version",),
+                ).fetchone()
+                if row is None:
+                    raise RuntimeError("Archive schema version is missing.")
+                try:
+                    stored_version = int(row[0])
+                except (TypeError, ValueError) as error:
+                    raise RuntimeError(
+                        "Archive schema version is invalid."
+                    ) from error
+                if stored_version != 1:
+                    raise RuntimeError(
+                        "Explicit Archive upgrade requires schema version 1 "
+                        f"(found {stored_version})."
+                    )
+                violations = _foreign_key_violations(connection)
+                if violations:
+                    raise RuntimeError(
+                        "Archive contains existing foreign-key violations."
+                    )
                 cls._create_version_two_tables(connection)
                 connection.execute(
                     "UPDATE archive_metadata "
@@ -301,6 +331,11 @@ class Archive:
                     ("2", "schema_version"),
                 )
                 cls._validate_version_two_schema(connection)
+                violations = _foreign_key_violations(connection)
+                if violations:
+                    raise RuntimeError(
+                        "Archive upgrade would leave foreign-key violations."
+                    )
                 connection.commit()
             except BaseException:
                 connection.rollback()
@@ -477,10 +512,15 @@ class Archive:
         connection = sqlite3.connect(str(path))
         connection.execute("PRAGMA foreign_keys = ON")
         try:
-            cls._validate_upgrade_metadata(connection, 2)
-            cls._validate_version_two_schema(connection)
             connection.execute("BEGIN IMMEDIATE")
             try:
+                cls._validate_upgrade_metadata(connection, 2)
+                cls._validate_version_two_schema(connection)
+                violations = _foreign_key_violations(connection)
+                if violations:
+                    raise RuntimeError(
+                        "Archive contains existing foreign-key violations."
+                    )
                 cls._create_version_three_tables(connection)
                 connection.execute(
                     "UPDATE archive_metadata "
@@ -488,6 +528,11 @@ class Archive:
                     ("3", "schema_version"),
                 )
                 cls._validate_version_three_schema(connection)
+                violations = _foreign_key_violations(connection)
+                if violations:
+                    raise RuntimeError(
+                        "Archive upgrade would leave foreign-key violations."
+                    )
                 connection.commit()
             except BaseException:
                 connection.rollback()
@@ -813,6 +858,11 @@ class Archive:
         )
         if stored_version == SCHEMA_VERSION:
             self._validate_version_three_schema(connection)
+            violations = _foreign_key_violations(connection)
+            if violations:
+                raise RuntimeError(
+                    "Archive contains existing foreign-key violations."
+                )
 
     def _require_connection(self) -> sqlite3.Connection:
         if self._connection is None:
@@ -1699,3 +1749,154 @@ class Archive:
             raise RuntimeError(
                 "Archive contains malformed persisted OutcomeRecord data."
             ) from error
+
+    def inspect_integrity(self) -> dict:
+        """Return a read-only, concise integrity inspection result."""
+        connection = self._require_connection()
+        result = {
+            "status": "healthy",
+            "healthy": True,
+            "violations": [],
+            "failures": [],
+        }
+        violations = result["violations"]
+        failures = result["failures"]
+
+        try:
+            connection.execute("BEGIN")
+            physical = [
+                str(row[0])
+                for row in connection.execute("PRAGMA integrity_check").fetchall()
+            ]
+            if physical != ["ok"]:
+                violations.append("physical_integrity")
+
+            try:
+                row = connection.execute(
+                    "SELECT value FROM archive_metadata "
+                    "WHERE key = ?",
+                    ("schema_version",),
+                ).fetchone()
+                stored_version = int(row[0]) if row is not None else None
+                if stored_version != 3:
+                    violations.append("unsupported_schema_version")
+                else:
+                    self._validate_version_three_schema(connection)
+            except (RuntimeError, ValueError, TypeError, sqlite3.Error) as error:
+                failures.append(
+                    "Schema validation failed: " + str(error).splitlines()[0]
+                )
+
+            for table_name, expected_from, to_table in (
+                ("delegated_tickets", "objective_id", "objectives"),
+                ("evidence", "ticket_id", "delegated_tickets"),
+                ("proposals", "objective_id", "objectives"),
+                ("decisions", "proposal_id", "proposals"),
+                ("outcomes", "objective_id", "objectives"),
+                ("proposal_evidence", "proposal_id", "proposals"),
+                ("proposal_evidence", "evidence_id", "evidence"),
+                ("outcome_evidence", "outcome_id", "outcomes"),
+                ("outcome_evidence", "evidence_id", "evidence"),
+            ):
+                del table_name, expected_from, to_table
+            fk_violations = _foreign_key_violations(connection)
+            if fk_violations:
+                violations.append("foreign_key")
+
+            record_getters = (
+                ("objective", "objectives", "objective_id", self.get_objective),
+                ("ticket", "delegated_tickets", "ticket_id", self.get_delegated_ticket),
+                ("evidence", "evidence", "evidence_id", self.get_evidence),
+                ("proposal", "proposals", "proposal_id", self.get_proposal),
+                ("decision", "decisions", "decision_id", self.get_decision),
+                ("outcome", "outcomes", "outcome_id", self.get_outcome),
+            )
+            for contract_name, table_name, id_column, getter in record_getters:
+                try:
+                    rows = connection.execute(
+                        f"SELECT {id_column} FROM {table_name}"
+                    ).fetchall()
+                    for row in rows:
+                        getter(row[0])
+                except (RuntimeError, ValueError, TypeError, sqlite3.Error) as error:
+                    violations.append("malformed_" + contract_name)
+
+            cross_proposal = connection.execute(
+                "SELECT p.proposal_id "
+                "FROM proposals AS p "
+                "JOIN evidence AS e ON e.evidence_id IN "
+                "(SELECT evidence_id FROM proposal_evidence "
+                "WHERE proposal_id = p.proposal_id) "
+                "JOIN delegated_tickets AS t ON t.ticket_id = e.ticket_id "
+                "WHERE t.objective_id != p.objective_id "
+                "LIMIT 1"
+            ).fetchone()
+            if cross_proposal is not None:
+                violations.append("cross_objective_proposal_evidence")
+
+            cross_outcome_evidence = connection.execute(
+                "SELECT o.outcome_id "
+                "FROM outcomes AS o "
+                "JOIN evidence AS e ON e.evidence_id IN "
+                "(SELECT evidence_id FROM outcome_evidence "
+                "WHERE outcome_id = o.outcome_id) "
+                "JOIN delegated_tickets AS t ON t.ticket_id = e.ticket_id "
+                "WHERE t.objective_id != o.objective_id "
+                "LIMIT 1"
+            ).fetchone()
+            if cross_outcome_evidence is not None:
+                violations.append("cross_objective_outcome_evidence")
+
+            cross_outcome_proposal = connection.execute(
+                "SELECT o.outcome_id "
+                "FROM outcomes AS o "
+                "JOIN proposals AS p ON p.proposal_id = o.proposal_id "
+                "WHERE p.objective_id != o.objective_id "
+                "LIMIT 1"
+            ).fetchone()
+            if cross_outcome_proposal is not None:
+                violations.append("cross_objective_outcome_proposal")
+
+            for association_table, parent_column, parent_table in (
+                ("proposal_evidence", "proposal_id", "proposals"),
+                ("outcome_evidence", "outcome_id", "outcomes"),
+            ):
+                rows = connection.execute(
+                    f"SELECT {parent_column}, position "
+                    f"FROM {association_table}"
+                ).fetchall()
+                positions = {}
+                for parent_id, position in rows:
+                    positions.setdefault(parent_id, []).append(position)
+                for parent_id, parent_positions in positions.items():
+                    if (
+                        any(
+                            not isinstance(position, int) or position < 0
+                            for position in parent_positions
+                        )
+                        or sorted(parent_positions)
+                        != list(range(len(parent_positions)))
+                    ):
+                        violations.append(
+                            "invalid_" + association_table + "_positions"
+                        )
+                        break
+
+            connection.rollback()
+        except (sqlite3.Error, RuntimeError, ValueError, TypeError) as error:
+            if connection.in_transaction:
+                connection.rollback()
+            failures.append(
+                "Integrity inspection failed: " + str(error).splitlines()[0]
+            )
+            result["status"] = "failed"
+            result["healthy"] = False
+            return result
+
+        if failures:
+            result["status"] = "failed"
+            result["healthy"] = False
+        elif violations:
+            result["status"] = "violations"
+            result["healthy"] = False
+        return result

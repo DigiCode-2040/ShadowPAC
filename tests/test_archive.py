@@ -899,6 +899,158 @@ class ArchiveTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "missing the required foreign key"):
                 Archive(path)
 
+    def test_healthy_v3_integrity_inspection(self):
+        archive = Archive(":memory:")
+        archive.insert_objective(objective("objective-integrity"))
+        result = archive.inspect_integrity()
+        self.assertEqual(result["status"], "healthy")
+        self.assertTrue(result["healthy"])
+        self.assertEqual(result["violations"], [])
+        self.assertEqual(result["failures"], [])
+        archive.close()
+
+    def test_existing_orphan_is_rejected_during_initialization(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "archive.sqlite3"
+            archive = Archive(path)
+            archive.close()
+
+            connection = sqlite3.connect(str(path))
+            connection.execute("PRAGMA foreign_keys = OFF")
+            connection.execute(
+                "INSERT INTO delegated_tickets "
+                "(ticket_id, objective_id, requested_by, task_type, "
+                "instruction, constraints_json, expected_output, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    "orphan-ticket",
+                    "missing-objective",
+                    "Vanguard",
+                    "RESEARCH",
+                    "Synthetic.",
+                    "[]",
+                    "Synthetic.",
+                    datetime(2026, 11, 27, tzinfo=UTC).isoformat(),
+                ),
+            )
+            connection.commit()
+            connection.close()
+
+            with self.assertRaisesRegex(
+                RuntimeError,
+                "foreign-key violations",
+            ):
+                Archive(path)
+
+    def test_invalid_association_positions_are_reported(self):
+        archive = Archive(":memory:")
+        archive.insert_objective(objective("objective-position"))
+        ticket = DelegatedTicket(
+            ticket_id="ticket-position",
+            objective_id="objective-position",
+            requested_by="Vanguard",
+            task_type="RESEARCH",
+            instruction="Synthetic.",
+            constraints=(),
+            expected_output="Synthetic.",
+            created_at=datetime(2026, 11, 27, tzinfo=UTC),
+        )
+        archive.insert_delegated_ticket(ticket)
+        evidence = Evidence(
+            evidence_id="evidence-position",
+            ticket_id="ticket-position",
+            summary="Synthetic.",
+            provenance=SourceProvenance(
+                source_type=SourceType.SYNTHETIC,
+                source_ref="synthetic://fixture",
+                title="Synthetic fixture",
+            ),
+            evidence_level=EvidenceLevel.SYNTHETIC,
+            limitations=("Synthetic.",),
+        )
+        archive.insert_evidence(evidence)
+        proposal = ProposalRecord(
+            proposal_id="proposal-position",
+            objective_id="objective-position",
+            title="Synthetic.",
+            summary="Synthetic.",
+            proposed_action="No execution.",
+            rationale="Synthetic.",
+            evidence_ids=("evidence-position",),
+            risks=(),
+            limitations=("Synthetic.",),
+            created_at=datetime(2026, 11, 27, tzinfo=UTC),
+        )
+        archive.insert_proposal(proposal)
+        connection = archive._require_connection()
+        connection.execute(
+            "UPDATE proposal_evidence SET position = 2 "
+            "WHERE proposal_id = 'proposal-position'"
+        )
+        connection.commit()
+
+        result = archive.inspect_integrity()
+        self.assertEqual(result["status"], "violations")
+        self.assertIn(
+            "invalid_proposal_evidence_positions",
+            result["violations"],
+        )
+        archive.close()
+
+    def test_proposal_association_failure_rolls_back_proposal(self):
+        archive = Archive(":memory:")
+        archive.insert_objective(objective("objective-rollback"))
+        ticket = DelegatedTicket(
+            ticket_id="ticket-rollback",
+            objective_id="objective-rollback",
+            requested_by="Vanguard",
+            task_type="RESEARCH",
+            instruction="Synthetic.",
+            constraints=(),
+            expected_output="Synthetic.",
+            created_at=datetime(2026, 11, 27, tzinfo=UTC),
+        )
+        archive.insert_delegated_ticket(ticket)
+        evidence = Evidence(
+            evidence_id="evidence-rollback",
+            ticket_id="ticket-rollback",
+            summary="Synthetic.",
+            provenance=SourceProvenance(
+                source_type=SourceType.SYNTHETIC,
+                source_ref="synthetic://fixture",
+                title="Synthetic fixture",
+            ),
+            evidence_level=EvidenceLevel.SYNTHETIC,
+            limitations=("Synthetic.",),
+        )
+        archive.insert_evidence(evidence)
+        proposal = ProposalRecord(
+            proposal_id="proposal-rollback",
+            objective_id="objective-rollback",
+            title="Synthetic.",
+            summary="Synthetic.",
+            proposed_action="No execution.",
+            rationale="Synthetic.",
+            evidence_ids=("evidence-rollback",),
+            risks=(),
+            limitations=("Synthetic.",),
+            created_at=datetime(2026, 11, 27, tzinfo=UTC),
+        )
+        connection = archive._require_connection()
+        connection.execute(
+            "CREATE TRIGGER reject_proposal_evidence "
+            "BEFORE INSERT ON proposal_evidence "
+            "BEGIN SELECT RAISE(ABORT, 'association failure'); END"
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            archive.insert_proposal(proposal)
+        self.assertIsNone(archive.get_proposal("proposal-rollback"))
+
+        connection.execute("DROP TRIGGER reject_proposal_evidence")
+        archive.insert_proposal(proposal)
+        self.assertIsNotNone(archive.get_proposal("proposal-rollback"))
+        archive.close()
+
     def test_new_database_initializes_schema_version_three(self):
         archive = Archive(":memory:")
         connection = archive._require_connection()

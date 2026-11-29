@@ -38,6 +38,12 @@ For an active SQLite database, prefer SQLite's supported backup mechanism to cre
 
 Archive backups are not automatically encrypted. Protect them with the same trusted-host and filesystem controls used for the source database and account for the same synthetic-data-only boundary. Backups do not add authentication, tamper evidence, or execution authority. ShadowPAC has no automated backup subsystem; upgrade operations remain explicit and no ordinary initialization performs an automatic schema migration.
 
+## Integrity inspection and recovery boundary
+
+`Archive.inspect_integrity()` is a read-only diagnostic interface. It checks SQLite physical consistency, schema version and structure, foreign-key violations, reconstructable persisted data contracts, cross-objective proposal and outcome relationships, and contiguous evidence association positions. Successful inspection does not prove authenticity, authorization, evidence accuracy, or absence of deliberate or malicious modification.
+
+An Archive that is detected to contain integrity violations or inspection failures should be stopped from further use. Preserve the original database and its journal, WAL, and shared-memory consistency state. Review concise findings, restore from a separately verified backup where appropriate, and inspect the restored database before resuming use. ShadowPAC does not automatically delete, repair, restore, or replace offending records or databases.
+
 ## Trust boundaries and threats
 
 | Boundary / input | Threats to consider |

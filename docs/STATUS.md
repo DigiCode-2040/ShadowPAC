@@ -1,6 +1,6 @@
 # Project Status
 
-**Last checked:** 2026-11-27
+**Last checked:** 2026-11-29
 **Phase:** Offline mock-first prototype
 
 This page describes the repository state, not the intended future architecture. Update it when implementation or test evidence changes. Do not mark planned work as implemented based on design documents alone.
@@ -20,8 +20,10 @@ This page describes the repository state, not the intended future architecture. 
 - SP-003A-R2 validates archive_metadata structure before querying its contents and rejects SQLite-overflowing review intervals before writes begin. Archive write exceptions now trigger transaction rollback and subsequent valid writes remain usable.
 - SP-003B extends the Archive to schema version 2 with persisted DelegatedTicket and Evidence records, nested SourceProvenance metadata, and Objective/Ticket foreign-key relationships. Version-1 databases require explicit `Archive.upgrade_to_v2(path)` authorization and are not silently migrated.
 - SP-003C implements schema version 3 with persisted ProposalRecord, DecisionRecord, and OutcomeRecord data, ordered evidence associations, exact decimal monetary JSON, and explicit version-2-to-version-3 upgrade behavior. Proposal decisions and outcomes do not grant execution authority.
+- SP-003D implements read-only Archive integrity inspection, foreign-key orphan rejection, and transaction-safeguarded explicit upgrades. It reports physical, schema, relationship, serialized-record, and evidence-position findings without repairing records.
+- SP-003C is conditionally accepted. SP-003D is implemented pending independent review; SP-003 remains pending final independent review.
 - SP-003A and SP-003B are accepted. SP-003C is implemented, pending independent review. SP-003D remains planned.
-- Resolved F-021 by validating both ON UPDATE and ON DELETE foreign-key actions and rejecting unsupported or unexpected relationships. F-023 upgrade backup guidance is documented; F-022 comprehensive integrity scanning remains deferred to SP-003D.
+- Resolved F-021 by validating foreign-key mappings, duplicate definitions, and both ON UPDATE and ON DELETE actions. Resolved F-022 with foreign-key orphan rejection and read-only integrity inspection. Resolved F-023 with upgrade backup guidance and strengthened rollback coverage. F-024 transaction-safeguarded upgrades and F-025/F-026 regressions and storage documentation are implemented, subject to independent review.
 - The Archive is limited to synthetic development records. Database and sidecar files are not encrypted; trusted local filesystem access is required. Archive records do not authenticate identities or grant authority, and the implementation does not provide tamper-evident audit logging.
 - Resolved Objective review findings F-007 through F-009: UTC normalization overflow is converted to controlled validation errors, serialized timestamps and dates use a documented Python 3.10-compatible ISO 8601 subset, and nullable Objective fields have explicit Optional annotations.
 - Resolved F-010: timestamp deserialization now rejects timezone offset hours above 23 and offset minutes above 59 before parsing, and valid offsets are normalized to UTC.
@@ -35,7 +37,7 @@ The prototype does not perform external research, model inference, private-data 
 | Area | Current status |
 |---|---|
 | Application setup/run instructions | `python -m shadowpac` from the repository root; standard library only. Python 3.10+ is the declared target; tested on 3.12 and 3.14, not 3.10 or 3.11. |
-| Automated tests | `python -m unittest discover -s tests -v`; all 101 tests pass on Python 3.14.3. This includes CLI/workflow tests, SP-002 contracts, monetary regressions, SP-003A-R1/R2/SP-003B persistence, and SP-003C schema, upgrade, persistence, foreign-key, and rollback tests. |
+| Automated tests | `python -m unittest discover -s tests -v`; all 105 tests pass on Python 3.12 and Python 3.14.3. This includes CLI/workflow tests, SP-002 contracts, monetary regressions, SP-003A through SP-003D Archive schema, upgrades, persistence, integrity, foreign-key, and rollback tests. |
 | Security acceptance checks | Planned in `ShadowPAC_Project_Reference.md` and `SECURITY.md`; not executed. |
 | Upstream components | Candidate list only; none recorded as adopted or verified. |
 | Architecture and technology selections | Several choices remain proposed; see `DECISIONS.md`. |
