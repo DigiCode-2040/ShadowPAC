@@ -1,6 +1,6 @@
 # SP-007B1 — Offline Grok adapter review
 
-Status: implemented; independent QA pending. Parent SP-007B is not complete.
+Status: accepted within B1 scope; owner-supplied Grok QA PASS at `3dd3003`, 164 tests on Python 3.15.0, 0.668 s. Parent SP-007B is not complete.
 Baseline: `ShadowPAC_SP007A.zip` (153 tests, SP-005/006 accepted on owner-supplied independent QA). No live execution or D-006 scope change. Installed-version help: Grok Build 1.0.92, Copilot 1.0.117, Codex 0.172.0. Windows Python 3.15.0 baseline validation reported by owner; B1 validated on Linux Python 3.13.5 only.
 
 ## Implementation and decisions
@@ -26,7 +26,7 @@ Baseline: `ShadowPAC_SP007A.zip` (153 tests, SP-005/006 accepted on owner-suppli
 | Default repr excludes raw payload and capture | `test_fixture_representations_omit_payload_and_raw_output` |
 | Fixture dispatch does not call subprocess/socket | `test_no_subprocess_or_network_on_fixture_dispatch` |
 
-Full regression suite: 164 tests passed (153 baseline + 11 new), Python 3.13.5. Actual timeout, streaming output cap, child termination, native Windows isolation and actual provider protocol tests are **not** implemented. No provider inference performed. No authentication or subscription checks completed; no spending authorized.
+Full regression suite: 164 tests passed (153 baseline + 11 new), Python 3.13.5. B1 itself implements no actual timeout, streaming output cap, child termination, native Windows isolation or actual provider protocol tests. No provider inference performed. No authentication or subscription checks completed; no spending authorized.
 
 ## Independent QA prompt
 

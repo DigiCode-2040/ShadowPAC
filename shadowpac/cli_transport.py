@@ -13,6 +13,7 @@ class CliFailure(str, Enum):
     NONZERO_EXIT = "nonzero_exit"
     UNCONFIRMED_TERMINATION = "unconfirmed_termination"
     INVALID_FIXTURE = "invalid_fixture"
+    LOCAL_PROCESS_FAILED = "local_process_failed"
 
 
 class CliTransportError(Exception):

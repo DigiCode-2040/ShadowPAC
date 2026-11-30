@@ -42,7 +42,7 @@ The prototype does not perform external research, model inference, comprehensive
 | Area | Current status |
 |---|---|
 | Application setup/run instructions | `python -m shadowpac` from the repository root; standard library only. Python 3.10+ remains the declared target; current validation targets Python 3.12+. This delivery was tested on 3.13.5 only. |
-| Automated tests | `python -m unittest discover -s tests -v`: 153 tests passed on Python 3.13.5, 2026-11-29 (implementation-author validation); baseline 128, intermediate SP-005 checkpoint 137, final 153. Prior baseline tests on 3.12.6 and 3.14.3 do not establish compatibility of this delivery. Owner-supplied independent SP-005/006 review: PASS, 153 tests on Python 3.14.3, no findings. SP-007A documentation baseline re-run: 153 tests on Python 3.13.5. SP-007B1: 164 tests on Python 3.13.5 (implementation-author validation, 11 new fixture tests); independent QA pending. |
+| Automated tests | `python -m unittest discover -s tests -v`: 153 tests passed on Python 3.13.5, 2026-11-29 (implementation-author validation); baseline 128, intermediate SP-005 checkpoint 137, final 153. Prior baseline tests on 3.12.6 and 3.14.3 do not establish compatibility of this delivery. Owner-supplied independent SP-005/006 review: PASS, 153 tests on Python 3.14.3, no findings. SP-007A documentation baseline re-run: 153 tests on Python 3.13.5. SP-007B1: 164 tests on Python 3.13.5 (implementation-author validation, 11 new fixture tests); owner-supplied Grok QA PASS at 3dd3003 (164 tests, Python 3.15.0, 0.668 s). |
 | Security acceptance checks | Offline Aegis, mock provider routing, and session resource-limit scenarios are covered; broader network, billing, authentication, execution, OS-isolation and persistent-audit checks remain unimplemented. |
 | Upstream components | Candidate list only; none recorded as adopted or verified. |
 | Architecture and technology selections | Several choices remain proposed; see `DECISIONS.md`. |
@@ -51,9 +51,13 @@ The prototype does not perform external research, model inference, comprehensive
 
 Official integration research and installed-version capability checks complete. Owner reports Windows, Python 3.15.0 and 153/153 baseline tests; installed CLI help supplied for Grok Build 1.0.92, Copilot 1.0.117 and Codex 0.172.0. These are owner-supplied baseline results, not independent tests of B1. Account authentication, entitlement, zero-overage and effective isolation verification remain pending. See `SP007A_PROVIDER_EVALUATION.md`. No live dispatch.
 
-## SP-007B1 — Offline fixture adapter (pending independent QA)
+## SP-007B1 — Offline fixture adapter (accepted)
 
-A reusable inert CLI invocation contract, synthetic fixture replay transport and Grok candidate adapter are implemented. The adapter receives canonical broker-approved bytes and emits only synthetic, untrusted advisory responses from a strict normalized JSON fixture envelope. Capture validation rejects simulated timeout, unconfirmed termination, nonzero exit and combined stdout/stderr overflow. No actual subprocess, file write, credential access, network or provider-specific raw response parsing is implemented. B2 remains planned: actual synthetic-process lifecycle/capture tests and verified Windows containment. See `REVIEW_SP007B1.md` for evidence and remaining gates.
+A reusable inert CLI invocation contract, synthetic fixture replay transport and Grok candidate adapter are implemented. The adapter receives canonical broker-approved bytes and emits only synthetic, untrusted advisory responses from a strict normalized JSON fixture envelope. Capture validation rejects simulated timeout, unconfirmed termination, nonzero exit and combined stdout/stderr overflow. No actual subprocess, file write, credential access, network or provider-specific raw response parsing is implemented. B2A adds a separate fixed synthetic-child harness; B2B containment remains planned. See `REVIEW_SP007B1.md` for evidence and remaining gates.
+
+## SP-007B2A — Local synthetic process harness
+
+Implemented pending independent QA: fixed trusted Python child cases, explicit environment, empty temporary workspace, combined streaming capture cap, monotonic deadline, direct-child kill/wait, and fixed diagnostics. No provider adapter can use this harness. Native Windows testing, descendant containment and live readiness remain pending. See `REVIEW_SP007B2A.md`. Development tests: 174 on Python 3.13.5 (164 baseline + 10 new).
 
 ## Outstanding work
 
