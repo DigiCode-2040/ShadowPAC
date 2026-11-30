@@ -33,19 +33,19 @@ The following work-package sequence implements the 2026-11-27 approved architect
 | SP-004B | Supplemental content inspection and disclosure metadata. | Accepted |
 | SP-005 | Provider adapter interface. | Accepted (offline scope) |
 | SP-006 | Comptroller resource controls. | Accepted (offline scope) |
-| SP-007 | First live model integration. | Offline implementation in progress |
+| SP-007 | First live model integration. | Offline vertical slice implemented; live integration blocked |
 | SP-007A | Provider research, local entitlement and isolation checks. | Research and CLI capability checks complete; live readiness pending |
-| SP-007B | Grok Build candidate adapter and bounded CLI transport. | Partial; B1 accepted, B2A implemented pending independent QA |
+| SP-007B | Grok Build candidate adapter and bounded CLI transport. | B1 and B2A accepted; Windows tree diagnostic pending host QA |
 | SP-007B1 | Inert invocation plans, fixture transport and normalized synthetic responses. | Accepted (owner-supplied Grok QA at 3dd3003) |
 | SP-007B2 | Real local synthetic-process harness, bounded capture, process-tree termination and Windows isolation verification; no live providers. | Partial |
-| SP-007B2A | Fixed synthetic direct-child harness, bounded capture and deadline. | Implemented; independent QA pending |
-| SP-007B2B | Process-tree teardown and native Windows containment. | Planned |
-| SP-007C | Copilot fallback adapter and governed routing. | Proposed |
-| SP-007D | Codex strategic adapter. | Proposed |
-| SP-007E | Separately authorized synthetic live validation and comparative measurements. | Proposed |
-| SP-008 | Project lifecycle engine. | Planned |
-| SP-009 | Royal Seal approval engine. | Planned |
-| SP-010 | Local command center. | Planned |
+| SP-007B2A | Fixed synthetic direct-child harness, bounded capture and deadline. | Accepted (owner-supplied Grok Windows QA) |
+| SP-007B2B | Process-tree teardown and native Windows containment. | Fixed Job Object diagnostic implemented; Windows QA, filesystem/network isolation and live authorization pending |
+| SP-007C | Copilot fallback adapter and governed routing. | Synthetic adapter and one-hop fallback implemented; QA pending |
+| SP-007D | Codex strategic adapter. | Synthetic strategic/validation adapter implemented; QA pending |
+| SP-007E | Separately authorized synthetic live validation and comparative measurements. | Blocked: no live transport or authority; account, isolation and billing gates outstanding |
+| SP-008 | Project lifecycle engine. | Offline single-writer lifecycle implemented; QA pending |
+| SP-009 | Royal Seal approval engine. | Offline exact plan decisions and separate local Markdown export approval implemented; QA pending |
+| SP-010 | Local command center. | Offline status-first terminal vertical slice implemented; QA pending; graphical UI deferred |
 | SP-011 | Scheduling and monitoring. | Planned |
 | SP-012 | Operational Vanguard. | Planned |
 | SP-013 | Governed self-evolution. | Planned |
@@ -57,6 +57,10 @@ The following work-package sequence implements the 2026-11-27 approved architect
 4. **Controlled execution.** Add a restricted permission broker, exact-action approvals, audit, scheduling, and tested rollback only after the security requirements and threat model are validated.
 5. **Adaptive personal intelligence.** Consider persistent objectives, outcome tracking, and proactive opportunities based on demonstrated benefit and acceptable resource cost.
 6. **Optional voice.** Consider local speech recognition, synthesis, and wake-word support after the core is useful and privacy/security behavior is tested.
+
+## Consolidated SP-007–010 review gate
+
+The owner requested a combined delivery with independent review at the end. The synthetic-only vertical slice is implemented as described in `REVIEW_SP007_SP010.md`. Accept each milestone only within its verified scope. SP-007 overall cannot be accepted as a live integration until native process-tree tests, independent filesystem/network containment, supported authenticated provider protocol, entitlement and no-overage checks, a trusted execution gate, and separate owner authorization are satisfied. Do not treat B2B's fixed cooperative diagnostic as a provider executor. SP-011 onward is not implemented by this delivery.
 
 ## Residual findings backlog
 

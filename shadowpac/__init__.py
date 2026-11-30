@@ -35,11 +35,16 @@ from .aegis import (
 from .comptroller import Comptroller, ProviderAllowance, ResourceBudget, ResourceSnapshot
 from .providers import (
     MockProvider, ProviderAdapter, ProviderBroker, ProviderFailure,
-    ProviderMetadata, ProviderResponse, ProviderResult, ProviderUsage,
+    ProviderMetadata, ProviderResponse, ProviderResult, ProviderUsage, ProviderUnavailable,
 )
 
 from .cli_transport import CliLimits, FixtureCliTransport, FixtureExecution
 from .grok import GrokFixtureAdapter
+from .copilot import CopilotFixtureAdapter
+from .codex import CodexFixtureAdapter
+from .routing import IntelligenceRouter, RoutingMode, RoutingResult, RouteAttempt
+from .lifecycle import Lifecycle, CollectedAdvice
+from .royal_seal import RoyalSeal, ApprovalAction, ApprovalCard, DecisionCard
 
 __all__ = [
     "Objective",
@@ -84,4 +89,17 @@ __all__ = [
     "FixtureCliTransport",
     "FixtureExecution",
     "GrokFixtureAdapter",
+    "ProviderUnavailable",
+    "CopilotFixtureAdapter",
+    "CodexFixtureAdapter",
+    "IntelligenceRouter",
+    "RoutingMode",
+    "RoutingResult",
+    "RouteAttempt",
+    "Lifecycle",
+    "CollectedAdvice",
+    "RoyalSeal",
+    "ApprovalAction",
+    "ApprovalCard",
+    "DecisionCard",
 ]

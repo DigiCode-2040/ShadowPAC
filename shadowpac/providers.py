@@ -79,10 +79,26 @@ class ProviderFailure(str, Enum):
     DISCLOSURE_DENIED = "disclosure_denied"
     EVALUATION_FAILED = "evaluation_failed"
     ADAPTER_FAILED = "adapter_failed"
+    PROVIDER_UNAVAILABLE = "provider_unavailable"
+    PROVIDER_TIMEOUT = "provider_timeout"
+    QUOTA_EXHAUSTED = "quota_exhausted"
     INVALID_RESPONSE = "invalid_response"
     RESOURCE_FAILED = "resource_failed"
     RESOURCE_DENIED = "resource_denied"
     RESOURCE_OVERRUN = "resource_overrun"
+
+
+# Only trusted adapters may raise this typed status, never response text.
+ELIGIBLE_AVAILABILITY_FAILURES = frozenset({ProviderFailure.PROVIDER_UNAVAILABLE,
+    ProviderFailure.PROVIDER_TIMEOUT, ProviderFailure.QUOTA_EXHAUSTED})
+
+
+class ProviderUnavailable(Exception):
+    def __init__(self, reason: ProviderFailure):
+        if type(reason) is not ProviderFailure or reason not in ELIGIBLE_AVAILABILITY_FAILURES:
+            raise ValueError("Invalid availability failure.")
+        self.reason = reason
+        super().__init__(reason.value)
 
 
 @dataclass(frozen=True)
@@ -172,6 +188,10 @@ class ProviderBroker:
         try:
             try:
                 response = adapter.advise(payload)
+            except ProviderUnavailable as error:
+                if (type(error) is ProviderUnavailable and type(error.reason) is ProviderFailure
+                        and error.reason in ELIGIBLE_AVAILABILITY_FAILURES):
+                    failure = error.reason
             except Exception:
                 pass
             else:

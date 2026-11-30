@@ -5,9 +5,12 @@ independently enforce limits and containment, not merely report them.
 """
 from dataclasses import dataclass, field
 from enum import Enum
+from typing import Optional
 
 
 class CliFailure(str, Enum):
+    UNAVAILABLE = "unavailable"
+    QUOTA_EXHAUSTED = "quota_exhausted"
     TIMEOUT = "timeout"
     OUTPUT_LIMIT = "output_limit"
     NONZERO_EXIT = "nonzero_exit"
@@ -65,6 +68,7 @@ class FixtureExecution:
     elapsed_ms: int = 0
     terminated: bool = True
     timed_out: bool = False
+    availability_failure: Optional[CliFailure] = None
 
     def __post_init__(self):
         if (type(self.stdout) is not bytes or type(self.stderr) is not bytes
@@ -72,6 +76,12 @@ class FixtureExecution:
                 or type(self.elapsed_ms) is not int or self.elapsed_ms < 0
                 or type(self.terminated) is not bool or type(self.timed_out) is not bool):
             raise ValueError("Invalid synthetic capture.")
+        if self.availability_failure is not None and (
+                type(self.availability_failure) is not CliFailure
+                or self.availability_failure not in (CliFailure.UNAVAILABLE, CliFailure.QUOTA_EXHAUSTED)
+                or self.stdout or self.stderr or self.exit_code or self.elapsed_ms
+                or not self.terminated or self.timed_out):
+            raise ValueError("Invalid synthetic availability state.")
 
 
 @dataclass(frozen=True)
@@ -95,6 +105,8 @@ class FixtureCliTransport:
         if type(invocation) is not CliInvocation or invocation.provider_id != self.provider_id:
             raise CliTransportError(CliFailure.INVALID_FIXTURE)
         capture = self.capture
+        if capture.availability_failure is not None:
+            raise CliTransportError(capture.availability_failure)
         if not capture.terminated:
             raise CliTransportError(CliFailure.UNCONFIRMED_TERMINATION)
         if capture.timed_out or capture.elapsed_ms > self.limits.timeout_ms:

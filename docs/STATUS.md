@@ -35,7 +35,7 @@ This page describes the repository state, not the intended future architecture. 
 - Resolved F-011 and F-012: monetary amounts are limited to 18 integer digits, 8 fractional digits, and 64 incoming string characters; serialized amounts require plain ASCII fixed-decimal strings and reject underscores, Unicode digits, scientific notation, and malformed precision.
 - Resolved F-016: signed Decimal and serialized zero values are rejected consistently, while ordinary zero and valid nonzero values retain exact round trips.
 
-The prototype does not perform external research, model inference, comprehensive private-data filtering, arbitrary execution, or persistent audit logging. The broker and Comptroller are offline library APIs; the CLI remains unchanged.
+The prototype does not perform external research, model inference, comprehensive private-data filtering, arbitrary execution, or persistent audit logging. The original CLI remains unchanged. The separate command center now integrates the offline broker, router, lifecycle and local approval session. No live model inference or network use is enabled.
 
 ## Verification
 
@@ -57,7 +57,18 @@ A reusable inert CLI invocation contract, synthetic fixture replay transport and
 
 ## SP-007B2A — Local synthetic process harness
 
-Implemented pending independent QA: fixed trusted Python child cases, explicit environment, empty temporary workspace, combined streaming capture cap, monotonic deadline, direct-child kill/wait, and fixed diagnostics. No provider adapter can use this harness. Native Windows testing, descendant containment and live readiness remain pending. See `REVIEW_SP007B2A.md`. Development tests: 174 on Python 3.13.5 (164 baseline + 10 new).
+Accepted by owner-supplied independent Grok QA: fixed trusted Python child cases, explicit environment, empty temporary workspace, combined streaming capture cap, monotonic deadline, direct-child kill/wait, and fixed diagnostics. No provider adapter can use this harness. Native Windows direct-child testing passed (174 tests, Python 3.15.0, 1.209 s). Descendant containment and live readiness remain separate gates. See `REVIEW_SP007B2A.md`. Development tests: 174 on Python 3.13.5 (164 baseline + 10 new).
+
+## Consolidated SP-007B2B/C/D and SP-008–010 — 2026-11-29
+
+Implementation pending independent QA; no live provider invocation. The previous SP-007B2A ZIP is the source baseline, with its owner-supplied independent acceptance recorded. Exact post-B2A GitHub commit is not verified.
+
+- Windows Job Object diagnostic: fixed trusted Python parent/descendant, gate released only after job assignment, 2-process/256 MiB job limits configured and queried, explicit termination and zero-active check. Windows execution is unverified here; it is **not** a filesystem/network sandbox or provider transport. B2A bounded streaming remains a separate accepted direct-child harness.
+- Copilot and Codex candidate fixture adapters reuse Grok's normalized synthetic protocol. The deterministic router provides one operational fallback on explicit trusted synthetic unavailable/quota/confirmed-timeout statuses; each attempt passes the existing broker gates. Strategic/validation routes are Codex-only; synthetic independent review requires operational provenance in the lifecycle. No actual provider response protocol, subscription usage or billing is verified.
+- Persistent lifecycle over Archive v3: draft/active/paused/completed/cancelled; state changes use an atomic compare-and-transition, completion requires an outcome, and local synthetic tickets/evidence/proposals/decisions/outcomes are retained. On-demand review/target flags, no scheduler. Single writer only; no schema change or status-transition audit history.
+- Royal Seal: exact displayed plan disposition, separate exact Markdown export, monotonic expiry (300 s maximum), in-memory one-use challenge, snapshot binding, stale/replay rejection and exclusive file creation. Local trusted operator assumption; not authentication, persistent audit, privilege broker or general execution authorization.
+- Command center: offline terminal status, dossier, pending reviews, fixture session resource metrics, recent record activity and bounded command vocabulary. `python -m shadowpac.command_center --archive :memory:` then `demo`; `--fixture-grok unavailable` exercises synthetic fallback. Persistent use requires an explicit synthetic SQLite path outside source control. No graphical UI or server.
+- Development validation: 223 tests collected, 222 passed and 1 native Windows diagnostic skipped on Linux Python 3.13.5. The native Windows diagnostic must run successfully during independent QA. See `REVIEW_SP007_SP010.md` for scope and test evidence. Earlier test counts/runtimes are historical, not independent validation of this delivery.
 
 ## Outstanding work
 

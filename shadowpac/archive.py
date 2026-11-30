@@ -3,7 +3,7 @@ import sqlite3
 from pathlib import Path
 from typing import List, Optional, Union
 
-from .objectives import Objective
+from .objectives import Objective, ObjectiveStatus
 from .delegation import DelegatedTicket, Evidence, SourceProvenance
 from .records import (
     DecisionRecord,
@@ -1020,6 +1020,42 @@ class Archive:
                 objective.review_interval_days,
             ),
         )
+
+    def transition_objective(self, objective_id: str, expected: ObjectiveStatus,
+                             target: ObjectiveStatus) -> Objective:
+        """Atomic compare-and-transition; terminal states cannot reopen.
+
+        Trusted local orchestration only. Completing requires a recorded
+        outcome. This is not execution authority or a status-change audit log.
+        """
+        allowed = {
+            ObjectiveStatus.DRAFT: {ObjectiveStatus.ACTIVE, ObjectiveStatus.CANCELLED},
+            ObjectiveStatus.ACTIVE: {ObjectiveStatus.PAUSED, ObjectiveStatus.COMPLETED,
+                                     ObjectiveStatus.CANCELLED},
+            ObjectiveStatus.PAUSED: {ObjectiveStatus.ACTIVE, ObjectiveStatus.CANCELLED},
+        }
+        if (type(expected) is not ObjectiveStatus or type(target) is not ObjectiveStatus
+                or target not in allowed.get(expected, set())):
+            raise ValueError("Invalid objective transition.")
+        connection = self._require_connection()
+        if connection.in_transaction:
+            raise RuntimeError("Caller transaction is active.")
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            objective = self.get_objective(objective_id)
+            if objective is None or objective.status is not expected:
+                raise ValueError("Objective state has changed or is unknown.")
+            if target is ObjectiveStatus.COMPLETED and not connection.execute(
+                    "SELECT 1 FROM outcomes WHERE objective_id = ? LIMIT 1", (objective_id,)).fetchone():
+                raise ValueError("Record an outcome before completing an objective.")
+            connection.execute("UPDATE objectives SET status = ? WHERE objective_id = ?",
+                               (target.value, objective_id))
+            updated = self.get_objective(objective_id)
+            connection.commit()
+            return updated
+        except BaseException:
+            connection.rollback()
+            raise
 
     def get_objective(self, objective_id: str) -> Optional[Objective]:
         if not isinstance(objective_id, str) or not objective_id.strip():
